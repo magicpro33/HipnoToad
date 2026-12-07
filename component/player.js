@@ -51,6 +51,8 @@
   let lastSeq = -1;
   let spotifyOn = false;
   let spotifyAnchor = performance.now();
+  let held = false;
+  const pausedLabel = document.getElementById("paused");
 
   function send(action, reason) {
     if (pending) return;
@@ -120,7 +122,7 @@
     videoId = video.id;
     clipEnd = Infinity;
     picture.src = video.stream_url;
-    if (unlocked) playEl(picture);
+    if (unlocked && !held) playEl(picture);
   }
 
   function applyAudio(audio) {
@@ -156,7 +158,7 @@
     if (audio.id === audioId) return;
     audioId = audio.id;
     music.src = audio.stream_url;
-    if (unlocked) playEl(music);
+    if (unlocked && !held) playEl(music);
   }
 
   function applyVolumes() {
@@ -169,8 +171,56 @@
     music.volume = Number.isFinite(musicVolume) ? Math.max(0, Math.min(1, musicVolume)) : 0.85;
   }
 
+  function tripSpeed() {
+    return args.tripSpeed == null ? 0.4 : Number(args.tripSpeed);
+  }
+
+  function spotifyCommand(command) {
+    if (!spotifyOn || !spotify.contentWindow) return;
+    try { spotify.contentWindow.postMessage({ command: command }, "*"); } catch (error) { return; }
+  }
+
+  function freeze() {
+    if (window.Visuals) {
+      const position = ((music.currentTime || picture.currentTime || 0) * 1000);
+      Visuals.notePlayback({ position: position, paused: true, spotify: spotifyOn });
+      Visuals.setFrozen(true);
+    }
+    if (window.Trip) Trip.setSpeed(0);
+    if (window.Generated) Generated.stop();
+    if (pausedLabel) pausedLabel.hidden = false;
+  }
+
+  function thaw() {
+    if (pausedLabel) pausedLabel.hidden = true;
+    if (window.Visuals) Visuals.setFrozen(false);
+    if (window.Trip) Trip.setSpeed(tripSpeed());
+    if ((args.pictureMode || "") === "generated" && window.Generated) {
+      Generated.attach();
+      Generated.start();
+    }
+  }
+
+  function pauseAll() {
+    held = true;
+    picture.pause();
+    music.pause();
+    spotifyCommand("pause");
+    freeze();
+  }
+
+  function resumeAll() {
+    held = false;
+    thaw();
+    startPlayback();
+    spotifyCommand("play");
+  }
+
   function startPlayback() {
-    if (window.Visuals) Visuals.wake();
+    if (window.Visuals) {
+      Visuals.wake();
+      Visuals.setFrozen(false);
+    }
     if (picture.style.visibility !== "hidden") playEl(picture);
     if (!spotifyOn) playEl(music);
     if ((args.pictureMode || "") === "generated" && window.Generated) {
@@ -192,7 +242,7 @@
     }
     if (window.Trip) {
       Trip.setMode(args.trip || "off");
-      Trip.setSpeed(args.tripSpeed == null ? 0.4 : args.tripSpeed);
+      Trip.setSpeed(held ? 0 : tripSpeed());
     }
     applyVolumes();
     applyVideo(args.video || null);
@@ -242,8 +292,10 @@
 
   document.getElementById("start").addEventListener("click", function () {
     unlocked = true;
+    held = false;
     veil.hidden = true;
     tap.hidden = true;
+    thaw();
     if (!pictureReady() || !soundReady()) send("start", "click");
     startPlayback();
   });
@@ -266,13 +318,21 @@
     else stage.requestFullscreen();
   });
 
+  document.getElementById("stage").addEventListener("click", function (event) {
+    if (event.target.closest("#nowbar, #veil, #tap, button, a, input, select, label")) return;
+    if (!unlocked) return;
+    if (held) resumeAll();
+    else pauseAll();
+  });
+
   window.addEventListener("keydown", function (event) {
     const tag = event.target && event.target.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     if (event.code === "Space") {
       event.preventDefault();
-      if (picture.paused && music.paused) startPlayback();
-      else { picture.pause(); music.pause(); }
+      if (!unlocked) return;
+      if (held) resumeAll();
+      else pauseAll();
     } else if (event.key === "ArrowRight") send("next-video", "click");
     else if (event.key === "ArrowDown") send("next-audio", "click");
     else if (event.key === "r" || event.key === "R") send("new-pair", "click");
@@ -280,11 +340,15 @@
   });
 
   function pump() {
-    if (window.Visuals) {
-      if (!music.paused && !music.ended && music.src) {
+    if (window.Visuals && !held) {
+      if (music.getAttribute("src") && !music.paused && !music.ended) {
         Visuals.notePlayback({ position: music.currentTime * 1000, paused: false, spotify: false });
+      } else if (args.soundtrack === "movie" && picture.getAttribute("src") && !picture.paused && !picture.ended) {
+        Visuals.notePlayback({ position: picture.currentTime * 1000, paused: false, spotify: false });
       } else if (spotifyOn) {
         Visuals.notePlayback({ position: performance.now() - spotifyAnchor, paused: false, spotify: true });
+      } else if (picture.getAttribute("src") && !picture.paused && !picture.ended) {
+        Visuals.notePlayback({ position: performance.now(), paused: false, spotify: false });
       }
     }
     requestAnimationFrame(pump);

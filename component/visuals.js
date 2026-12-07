@@ -23,6 +23,7 @@ const Visuals = (() => {
   let pulse = { tempo: 118, energy: 0.62, danceability: 0.55, valence: 0.5 };
   let clock = { position: 0, at: 0, paused: true, spotify: false };
   let hue = 28;
+  let frozen = false;
 
   function attach(audio) {
     musicEl = audio || null;
@@ -91,6 +92,10 @@ const Visuals = (() => {
 
   function setAmount(value) {
     amount = Math.max(0, Math.min(1, Number(value) || 0));
+  }
+
+  function setFrozen(value) {
+    frozen = Boolean(value);
   }
 
   function setMusic(features) {
@@ -405,11 +410,6 @@ const Visuals = (() => {
     }
   }
 
-        ctx.fill();
-      }
-    }
-  }
-
   function project(x, y, z) {
     const depth = Math.max(0.2, z);
     return { x: x / depth, y: y / depth, s: 1 / depth };
@@ -490,6 +490,7 @@ const Visuals = (() => {
 
   function frame(now) {
     requestAnimationFrame(frame);
+    if (frozen) return;
     if (!ctx || !canvas || mode === "off" || amount <= 0.01) {
       if (ctx && canvas && (mode === "off" || amount <= 0.01)) ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
@@ -501,7 +502,7 @@ const Visuals = (() => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = Math.min(0.55, amount);
+    ctx.globalAlpha = Math.min(0.92, 0.28 + amount * 0.64);
     if (mode === "spectrum") drawSpectrum(width, height, bass);
     else if (mode === "peaks") drawPeaks(width, height);
     else if (mode === "mirror") drawMirror(width, height);
@@ -521,6 +522,6 @@ const Visuals = (() => {
     ctx.globalCompositeOperation = "source-over";
   }
 
-  return { attach, wake, start, setMode, setAmount, setMusic, notePlayback, tap, sample };
+  return { attach, wake, start, setMode, setAmount, setFrozen, setMusic, notePlayback, tap, sample };
 })();
 window.Visuals = Visuals;

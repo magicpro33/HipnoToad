@@ -45,6 +45,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #stage {
   position: fixed;
   inset: 0 0 0 0;
+  isolation: isolate;
   background:
     radial-gradient(1200px 500px at 50% 20%, rgba(226, 160, 74, 0.08), transparent 60%),
     var(--bg);
@@ -53,10 +54,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 #stage video {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: #000;
+  cursor: pointer;
 }
 
 #stage video.back {
@@ -82,15 +85,14 @@ button:disabled { opacity: 0.45; cursor: default; }
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 2;
+  z-index: 4;
   pointer-events: none;
-  mix-blend-mode: screen;
   background: transparent;
 }
 
 #veil, #loading {
   position: absolute;
-  z-index: 3;
+  z-index: 6;
   inset: 0;
   display: flex;
   flex-direction: column;

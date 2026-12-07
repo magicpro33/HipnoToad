@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HipnoToad</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
   <style>
     html, body { height: 100%; overflow: hidden; }
     #nowbar {
@@ -90,6 +90,23 @@
       border-radius: 6px;
       display: block;
     }
+    #paused {
+      position: absolute;
+      left: 50%;
+      top: 46%;
+      z-index: 5;
+      transform: translate(-50%, -50%);
+      margin: 0;
+      padding: 0.45rem 0.9rem;
+      border-radius: 999px;
+      background: rgba(16, 14, 11, 0.72);
+      border: 1px solid rgba(244, 239, 230, 0.28);
+      font-family: Georgia, "Iowan Old Style", serif;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      pointer-events: none;
+    }
+    #paused[hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -109,6 +126,7 @@
       <button id="start" class="primary" type="button">Start the vibe</button>
       <p id="boot" class="hint">The first click starts the picture and the song.</p>
     </div>
+    <p id="paused" hidden>Paused</p>
     <div id="loading" hidden>Finding a new reel…</div>
     <div id="tap" hidden>
       <button id="tap-play" class="primary" type="button">Tap to play</button>
@@ -131,9 +149,9 @@
       </div>
     </div>
   </div>
-  <script src="visuals.js"></script>
-  <script src="trip.js"></script>
-  <script src="generated.js"></script>
-  <script src="player.js"></script>
+  <script src="visuals.js?v=2"></script>
+  <script src="trip.js?v=2"></script>
+  <script src="generated.js?v=2"></script>
+  <script src="player.js?v=2"></script>
 </body>
 </html>
