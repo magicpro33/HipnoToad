@@ -383,7 +383,7 @@ def main() -> None:
           .block-container { max-width: 100%; padding-top: 1.1rem; padding-bottom: 0.6rem; }
           [data-testid="stHeader"] { background: transparent; }
           iframe { border: 0; border-radius: 12px; }
-          a.donate-logo img { width: 100%; border-radius: 10px; display: block; }
+          a.donate-logo img { width: 75%; margin: 0 auto; border-radius: 10px; display: block; }
           a.donate-logo:hover img { outline: 2px solid #e2a04a; outline-offset: 2px; }
         </style>
         """,
