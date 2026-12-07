@@ -412,7 +412,6 @@ def main() -> None:
         mark, name = st.columns([1, 3], vertical_alignment="center")
         mark.image(str(TOAD_PATH), width=84)
         name.markdown("## HipnoToad")
-        st.caption("The picture and the song are chosen separately. The overlay sits on the picture.")
         logo = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
         st.markdown(
             f'<a class="donate-logo" href="{DONATE_URL}" target="_blank" rel="noopener noreferrer">'
