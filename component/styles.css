@@ -65,6 +65,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 #stage video.back {
   opacity: 0;
   pointer-events: none;
+  z-index: 0;
 }
 
 #generated {

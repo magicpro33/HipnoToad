@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import base64
 import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import streamlit as st
@@ -99,6 +102,8 @@ def ensure_state() -> None:
         "auto_audio": True,
         "video": None,
         "audio": None,
+        "next_video": None,
+        "next_audio": None,
         "video_error": "",
         "audio_error": "",
         "status": "",
@@ -245,53 +250,316 @@ def pick_query(kind: str, audio_sources: list[str]) -> dict:
     }
 
 
-def take(kind: str, audio_sources: list[str] | None = None) -> None:
-    chosen = list(st.session_state.audio_sources if audio_sources is None else audio_sources)
-    query = pick_query(kind, chosen)
+_buffer_lock = threading.Lock()
+_buffer_ready: dict[str, dict[str, dict | None]] = {}
+_buffer_inflight: dict[str, dict[str, bool]] = {}
+_buffer_generation: dict[str, dict[str, int]] = {}
+_buffer_started: dict[str, dict[str, float]] = {}
+_buffer_retry_after: dict[str, dict[str, float]] = {}
+
+
+def session_key() -> str:
     try:
-        status, payload = catalog.do_pick(query)
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        ctx = get_script_run_ctx()
+        sid = getattr(ctx, "session_id", None) if ctx is not None else None
+        if sid:
+            return str(sid)
+    except Exception:
+        pass
+    return "local"
+
+
+def _buffer_tables(sid: str) -> tuple[dict, dict, dict]:
+    ready = _buffer_ready.setdefault(sid, {"next_video": None, "next_audio": None})
+    inflight = _buffer_inflight.setdefault(sid, {"next_video": False, "next_audio": False})
+    generation = _buffer_generation.setdefault(sid, {"next_video": 0, "next_audio": 0})
+    return ready, inflight, generation
+
+
+def audio_choice() -> list[str] | None:
+    soundtrack = st.session_state.soundtrack
+    if soundtrack in ("none", "movie", "playlist"):
+        return None
+    if soundtrack == "spotify-random":
+        return ["spotify"]
+    free = [row for row in st.session_state.audio_sources if row != "spotify"]
+    return free or list(st.session_state.audio_sources)
+
+
+def query_for(kind: str, audio_sources: list[str], extra_exclude: list[str] | None = None) -> dict:
+    query = pick_query(kind, audio_sources)
+    extra = [str(row) for row in (extra_exclude or []) if row]
+    if extra:
+        current = [part for part in str(query.get("exclude") or "").split(",") if part]
+        query["exclude"] = ",".join(current + extra)
+    return query
+
+
+def normalize_item(kind: str, item: dict) -> dict:
+    if kind == "audio" and item.get("playback") == "spotify":
+        item = dict(item)
+        uri = str(item.get("spotify_uri") or item.get("id") or "")
+        item["spotify_id"] = uri.split(":")[-1]
+    return item
+
+
+def run_pick(query: dict) -> tuple[int, dict]:
+    try:
+        return catalog.do_pick(query)
     except Exception as exc:
-        status, payload = 502, {"error": str(exc)}
-    item = payload.get(kind)
-    error_key = "video_error" if kind == "video" else "audio_error"
-    state_key = "video" if kind == "video" else "audio"
+        return 502, {"error": str(exc)}
+
+
+def parallel_picks(jobs: dict[str, dict]) -> dict[str, tuple[int, dict]]:
+    if not jobs:
+        return {}
+    if len(jobs) == 1:
+        name, query = next(iter(jobs.items()))
+        return {name: run_pick(query)}
+    found: dict[str, tuple[int, dict]] = {}
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        futures = {pool.submit(run_pick, query): name for name, query in jobs.items()}
+        for future, name in futures.items():
+            found[name] = future.result()
+    return found
+
+
+def store_pick(slot: str, kind: str, status: int, payload: dict) -> None:
+    item = payload.get(kind) if isinstance(payload, dict) else None
     if status == 200 and item:
-        if kind == "audio" and item.get("playback") == "spotify":
-            uri = str(item.get("spotify_uri") or item.get("id") or "")
-            item = dict(item)
-            item["spotify_id"] = uri.split(":")[-1]
-        st.session_state[state_key] = item
-        st.session_state[error_key] = ""
-        remember(item)
+        item = normalize_item(kind, item)
+        if slot.startswith("next"):
+            current_key = "video" if kind == "video" else "audio"
+            current = st.session_state.get(current_key) or {}
+            if current and str(current.get("id") or "") == str(item.get("id") or ""):
+                item = None
+        if item:
+            st.session_state[slot] = item
+            if slot in ("video", "audio"):
+                st.session_state["video_error" if kind == "video" else "audio_error"] = ""
+            remember(item)
+            return
+    if slot in ("video", "audio"):
+        st.session_state["video_error" if kind == "video" else "audio_error"] = (
+            (payload or {}).get("error") or "Nothing playable came back."
+        )
+    else:
+        st.session_state[slot] = None
+
+
+def invalidate_slot(slot: str) -> None:
+    with _buffer_lock:
+        _ready, _inflight, generation = _buffer_tables(session_key())
+        generation[slot] = int(generation.get(slot) or 0) + 1
+        _ready[slot] = None
+
+
+def invalidate_buffers() -> None:
+    invalidate_slot("next_video")
+    invalidate_slot("next_audio")
+
+
+def kick_buffer(slot: str) -> None:
+    kind = "video" if slot == "next_video" else "audio"
+    if slot == "next_video" and st.session_state.picture_mode == "generated":
         return
-    st.session_state[error_key] = payload.get("error") or payload.get(error_key) or "Nothing playable came back."
+    if slot == "next_audio" and audio_choice() is None:
+        return
+    if st.session_state.get(slot):
+        return
+    current_key = "video" if kind == "video" else "audio"
+    current = st.session_state.get(current_key) or {}
+    extra = [str(current.get("id") or "")]
+    sources = [] if kind == "video" else (audio_choice() or [])
+    query = query_for(kind, sources, extra)
+    banned = {str(row) for row in st.session_state.recent if row}
+    banned.update(row for row in extra if row)
+    sid = session_key()
+    now = time.monotonic()
+    with _buffer_lock:
+        ready, inflight, generation = _buffer_tables(sid)
+        started = _buffer_started.setdefault(sid, {})
+        retry_after = _buffer_retry_after.setdefault(sid, {})
+        if now < float(retry_after.get(slot) or 0):
+            return
+        if ready.get(slot):
+            return
+        if inflight.get(slot) and now - float(started.get(slot) or now) < 20:
+            return
+        if inflight.get(slot):
+            generation[slot] = int(generation.get(slot) or 0) + 1
+        inflight[slot] = True
+        started[slot] = now
+        generation_token = int(generation.get(slot) or 0)
+
+    def work() -> None:
+        status, payload = run_pick(query)
+        item = payload.get(kind) if status == 200 and isinstance(payload, dict) else None
+        if item:
+            item = normalize_item(kind, item)
+        if item and str(item.get("id") or "") in banned:
+            item = None
+        with _buffer_lock:
+            ready_box, inflight_box, generation_box = _buffer_tables(sid)
+            if int(generation_box.get(slot) or 0) != generation_token:
+                return
+            inflight_box[slot] = False
+            if item:
+                ready_box[slot] = item
+            else:
+                _buffer_retry_after.setdefault(sid, {})[slot] = time.monotonic() + 4
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def adopt_buffers() -> bool:
+    sid = session_key()
+    adopted: list[tuple[str, dict]] = []
+    with _buffer_lock:
+        ready, _inflight, _generation = _buffer_tables(sid)
+        for slot in ("next_video", "next_audio"):
+            item = ready.get(slot)
+            if not item or st.session_state.get(slot):
+                continue
+            current_key = "video" if slot == "next_video" else "audio"
+            current = st.session_state.get(current_key) or {}
+            if str(item.get("id") or "") == str(current.get("id") or ""):
+                ready[slot] = None
+                _buffer_retry_after.setdefault(sid, {})[slot] = time.monotonic() + 1
+                continue
+            st.session_state[slot] = item
+            ready[slot] = None
+            adopted.append((slot, item))
+    for _slot, item in adopted:
+        remember(item)
+    return bool(adopted)
+
+
+def ensure_buffers() -> None:
+    if st.session_state.get("video") and st.session_state.picture_mode != "generated":
+        kick_buffer("next_video")
+    if st.session_state.get("audio") and audio_choice() is not None:
+        kick_buffer("next_audio")
+
+
+def playback_signature() -> tuple:
+    return (
+        st.session_state.genre,
+        (st.session_state.custom or "").strip(),
+        st.session_state.picture_mode,
+        st.session_state.soundtrack,
+        tuple(st.session_state.video_sources),
+        tuple(st.session_state.audio_sources),
+    )
+
+
+def sync_buffer_signature() -> None:
+    signature = playback_signature()
+    previous = st.session_state.get("buffer_sig")
+    st.session_state.buffer_sig = signature
+    if previous is None or previous == signature:
+        return
+    st.session_state.next_video = None
+    st.session_state.next_audio = None
+    invalidate_buffers()
+    if st.session_state.video and st.session_state.picture_mode != "generated":
+        kick_buffer("next_video")
+    if st.session_state.audio and audio_choice() is not None:
+        kick_buffer("next_audio")
 
 
 def fetch(kind: str) -> None:
     st.session_state.seq = int(st.session_state.seq or 0) + 1
     soundtrack = st.session_state.soundtrack
+    jobs: dict[str, dict] = {}
     if kind in ("video", "both"):
+        st.session_state.next_video = None
+        invalidate_slot("next_video")
         if st.session_state.picture_mode == "generated":
             st.session_state.video = generated_item()
             st.session_state.video_error = ""
         else:
-            with st.spinner("Finding a picture…"):
-                take("video")
+            jobs["video"] = query_for("video", [])
     if kind in ("audio", "both"):
+        st.session_state.next_audio = None
+        invalidate_slot("next_audio")
         if soundtrack in ("none", "movie"):
             st.session_state.audio = None
             st.session_state.audio_error = ""
         elif soundtrack == "playlist":
             playlist_item()
-        elif soundtrack == "spotify-random":
-            with st.spinner("Finding a Spotify song…"):
-                take("audio", ["spotify"])
         else:
-            free = [row for row in st.session_state.audio_sources if row != "spotify"]
-            with st.spinner("Finding a song…"):
-                take("audio", free or list(st.session_state.audio_sources))
+            jobs["audio"] = query_for("audio", audio_choice() or [])
+    buffer_jobs: dict[str, dict] = {}
+    if jobs:
+        if len(jobs) > 1:
+            label = "Finding a picture and a song…"
+        elif "video" in jobs:
+            label = "Finding a picture…"
+        else:
+            label = "Finding a song…"
+        with st.spinner(label):
+            if jobs:
+                for slot, outcome in parallel_picks(jobs).items():
+                    store_pick(slot, "video" if "video" in slot else "audio", outcome[0], outcome[1])
+            if kind in ("video", "both") and st.session_state.picture_mode != "generated" and st.session_state.video:
+                extra = [str((st.session_state.video or {}).get("id") or "")]
+                buffer_jobs["next_video"] = query_for("video", [], extra)
+            if kind in ("audio", "both") and audio_choice() is not None and st.session_state.audio:
+                extra = [str((st.session_state.audio or {}).get("id") or "")]
+                buffer_jobs["next_audio"] = query_for("audio", audio_choice() or [], extra)
+            if buffer_jobs:
+                for slot, outcome in parallel_picks(buffer_jobs).items():
+                    store_pick(slot, "video" if "video" in slot else "audio", outcome[0], outcome[1])
     notes = [st.session_state.video_error, st.session_state.audio_error]
     st.session_state.status = " · ".join(note for note in notes if note)
+
+
+def take_buffered(kind: str, event: dict | None, *, allow_fetch: bool) -> None:
+    slot = "next_video" if kind == "video" else "next_audio"
+    current_key = "video" if kind == "video" else "audio"
+    if kind == "video" and st.session_state.picture_mode == "generated":
+        st.session_state.seq = int(st.session_state.seq or 0) + 1
+        st.session_state.video = generated_item()
+        st.session_state.video_error = ""
+        return
+    if kind == "audio" and st.session_state.soundtrack == "playlist":
+        st.session_state.seq = int(st.session_state.seq or 0) + 1
+        st.session_state.status = "Skip from the Spotify bar. The playlist keeps playing under the picture."
+        return
+    if kind == "audio" and st.session_state.soundtrack in ("none", "movie"):
+        st.session_state.seq = int(st.session_state.seq or 0) + 1
+        return
+    reported = event.get("item") if isinstance(event, dict) else None
+    if not isinstance(reported, dict):
+        reported = None
+    nxt = st.session_state.get(slot)
+    chosen = None
+    if reported and reported.get("id"):
+        if nxt and str(nxt.get("id") or "") == str(reported.get("id") or ""):
+            chosen = nxt
+        else:
+            chosen = reported
+    elif nxt:
+        chosen = nxt
+    if chosen:
+        st.session_state[current_key] = chosen
+        if not nxt or str(nxt.get("id") or "") == str(chosen.get("id") or ""):
+            st.session_state[slot] = None
+        elif reported and str(chosen.get("id") or "") == str(reported.get("id") or ""):
+            st.session_state[slot] = None
+        remember(chosen)
+        st.session_state["video_error" if kind == "video" else "audio_error"] = ""
+        st.session_state.seq = int(st.session_state.seq or 0) + 1
+        kick_buffer(slot)
+        return
+    if allow_fetch:
+        fetch(kind)
+        return
+    kick_buffer(slot)
+    st.session_state.seq = int(st.session_state.seq or 0) + 1
 
 
 def handle_player(event) -> None:
@@ -314,15 +582,13 @@ def handle_player(event) -> None:
     if action == "start":
         fetch("both")
     elif action == "next-video":
-        fetch("video")
+        take_buffered("video", event, allow_fetch=True)
+    elif action == "refill-video":
+        take_buffered("video", event, allow_fetch=False)
     elif action == "next-audio":
-        if st.session_state.soundtrack == "playlist":
-            st.session_state.seq = int(st.session_state.seq or 0) + 1
-            st.session_state.status = "Skip from the Spotify bar. The playlist keeps playing under the picture."
-        elif st.session_state.soundtrack in ("none", "movie"):
-            st.session_state.seq = int(st.session_state.seq or 0) + 1
-        else:
-            fetch("audio")
+        take_buffered("audio", event, allow_fetch=True)
+    elif action == "refill-audio":
+        take_buffered("audio", event, allow_fetch=False)
     elif action == "new-pair":
         fetch("both")
     st.rerun()
@@ -345,6 +611,25 @@ def for_player(item):
     out["playback"] = item.get("playback") or "stream"
     out["title"] = item.get("title") or "Untitled"
     return out
+
+
+def upcoming_item(slot: str, current):
+    item = st.session_state.get(slot)
+    if not item:
+        return None
+    if current and str(item.get("id") or "") == str(current.get("id") or ""):
+        return None
+    if slot == "next_video" and st.session_state.picture_mode == "generated":
+        return None
+    return for_player(item)
+
+
+@st.fragment(run_every=1.0)
+def watch_prefetch() -> None:
+    changed = adopt_buffers()
+    ensure_buffers()
+    if changed:
+        st.rerun()
 
 
 def save_accounts() -> None:
@@ -390,6 +675,8 @@ def main() -> None:
         unsafe_allow_html=True,
     )
     ensure_state()
+    sync_buffer_signature()
+    adopt_buffers()
     apply_secrets()
     catalog.set_base_url(app_url())
     handle_spotify_return()
@@ -425,9 +712,9 @@ def main() -> None:
             fetch("both")
         n1, n2 = st.columns(2)
         if n1.button("Next picture", use_container_width=True):
-            fetch("video")
+            take_buffered("video", None, allow_fetch=True)
         if n2.button("Next song", use_container_width=True):
-            fetch("audio")
+            take_buffered("audio", None, allow_fetch=True)
 
         video = st.session_state.video or {}
         audio = st.session_state.audio or {}
@@ -540,9 +827,12 @@ def main() -> None:
                 "Audius, ccMixter, and Wikimedia. Local movie folders stay on the desktop player."
             )
 
+    watch_prefetch()
     event = PLAYER(
         video=for_player(st.session_state.video),
         audio=for_player(st.session_state.audio),
+        upcomingVideo=upcoming_item("next_video", st.session_state.video),
+        upcomingAudio=upcoming_item("next_audio", st.session_state.audio),
         pictureMode=st.session_state.picture_mode,
         soundtrack=st.session_state.soundtrack,
         clip=int(st.session_state.clip or 0),

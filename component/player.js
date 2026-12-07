@@ -1,5 +1,5 @@
 /* Streamlit player. The catalog picks a picture and a song in Python.
-   This frame plays them and keeps the overlay running across reruns. */
+   The next picture and the next song are already loading, so Next swaps immediately. */
 (function () {
   function sendBack(type, data) {
     window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), "*");
@@ -28,11 +28,17 @@
     Streamlit.events.dispatchEvent(new CustomEvent(Streamlit.RENDER_EVENT, { detail: detail }));
   }
 
-  const picture = document.getElementById("picture");
-  const music = document.createElement("audio");
+  let front = document.getElementById("picture");
+  let back = document.getElementById("standby");
+  let music = document.createElement("audio");
+  let musicNext = document.createElement("audio");
   music.id = "music";
   music.preload = "auto";
+  musicNext.id = "music-next";
+  musicNext.preload = "auto";
+  musicNext.muted = true;
   document.body.appendChild(music);
+  document.body.appendChild(musicNext);
   const spotify = document.getElementById("spotify");
   const veil = document.getElementById("veil");
   const loading = document.getElementById("loading");
@@ -46,12 +52,15 @@
   let unlocked = false;
   let videoId = "";
   let audioId = "";
-  let clipEnd = Infinity;
   let pending = false;
   let lastSeq = -1;
   let spotifyOn = false;
   let spotifyAnchor = performance.now();
   let held = false;
+  let playedAhead = false;
+  let playedAudioAhead = false;
+  let leftVideoId = "";
+  let leftAudioId = "";
   const pausedLabel = document.getElementById("paused");
 
   function send(action, reason) {
@@ -61,6 +70,15 @@
     Streamlit.setComponentValue({
       action: action,
       reason: reason || "click",
+      tick: Date.now(),
+    });
+  }
+
+  function sendQuiet(action, item) {
+    Streamlit.setComponentValue({
+      action: action,
+      reason: "buffer",
+      item: item || null,
       tick: Date.now(),
     });
   }
@@ -98,40 +116,136 @@
     return Boolean(args.video && (args.video.stream_url || args.video.playback === "generated"));
   }
 
+  function stamp(el) {
+    el._hipnoToken = (el._hipnoToken || 0) + 1;
+  }
+
+  function release(el) {
+    stamp(el);
+    el.pause();
+    el.dataset.id = "";
+    el.dataset.clipEnd = "";
+    el.removeAttribute("src");
+    try { el.load(); } catch (error) { /* element released */ }
+  }
+
+  function applyVolumes() {
+    const hearMovie = args.soundtrack === "movie";
+    const pictureVolume = hearMovie ? 1 : Number(args.pictureVolume);
+    const level = Number.isFinite(pictureVolume) ? Math.max(0, Math.min(1, pictureVolume)) : 0;
+    front.volume = level;
+    front.muted = level <= 0.001;
+    back.volume = 0;
+    back.muted = true;
+    const musicVolume = Number(args.musicVolume);
+    const musicLevel = Number.isFinite(musicVolume) ? Math.max(0, Math.min(1, musicVolume)) : 0.85;
+    music.volume = musicLevel;
+    music.muted = musicLevel <= 0.001;
+    musicNext.volume = musicLevel;
+    musicNext.muted = true;
+  }
+
+  function promoteVideo(item, fromServer) {
+    if (!fromServer) leftVideoId = String(videoId || "");
+    back.classList.remove("back");
+    front.classList.add("back");
+    const previous = front;
+    front = back;
+    back = previous;
+    videoId = item.id;
+    front.dataset.id = String(item.id);
+    playedAhead = !fromServer;
+    release(back);
+    back.classList.add("back");
+    front.classList.remove("back");
+    front.style.visibility = "visible";
+    applyVolumes();
+    if (unlocked && !held) playEl(front);
+    else front.pause();
+    line(pictureLine, "Picture", item);
+  }
+
+  function loadFront(video) {
+    playedAhead = false;
+    leftVideoId = "";
+    videoId = video.id;
+    stamp(front);
+    front.dataset.id = String(video.id);
+    front.dataset.clipEnd = "Infinity";
+    front.classList.remove("back");
+    back.classList.add("back");
+    front.style.visibility = "visible";
+    front.src = video.stream_url;
+    if (unlocked && !held) playEl(front);
+  }
+
   function applyVideo(video) {
     const useGenerated = (args.pictureMode || "") === "generated" || (video && video.playback === "generated");
     generated.hidden = !useGenerated;
-    picture.style.visibility = useGenerated ? "hidden" : "visible";
     if (useGenerated) {
-      if (videoId !== (video && video.id)) {
+      front.style.visibility = "hidden";
+      back.style.visibility = "hidden";
+      if (!video || String(videoId) !== String(video.id || "generated")) {
         videoId = (video && video.id) || "generated";
-        picture.removeAttribute("src");
-        picture.load();
+        playedAhead = false;
+        leftVideoId = "";
+        release(front);
         if (window.Generated) {
           Generated.attach();
           Generated.reseed();
           Generated.start();
         }
-      } else if (window.Generated) {
+      } else if (window.Generated && !held) {
         Generated.start();
       }
       return;
     }
+    front.style.visibility = "visible";
+    back.style.visibility = "visible";
     if (window.Generated) Generated.stop();
-    if (!video || !video.stream_url || video.id === videoId) return;
-    videoId = video.id;
-    clipEnd = Infinity;
-    picture.src = video.stream_url;
-    if (unlocked && !held) playEl(picture);
+    if (!video || !video.stream_url) return;
+    if (String(video.id) === String(videoId)) {
+      playedAhead = false;
+      leftVideoId = "";
+      return;
+    }
+    if (playedAhead && leftVideoId && String(video.id) === String(leftVideoId)) return;
+    if (back.getAttribute("src") && String(back.dataset.id) === String(video.id)) {
+      promoteVideo(video, true);
+      return;
+    }
+    loadFront(video);
   }
 
-  function applyAudio(audio) {
+  function promoteAudio(item, fromServer) {
+    if (!fromServer) leftAudioId = String(audioId || "");
+    music.pause();
+    const previous = music;
+    music = musicNext;
+    musicNext = previous;
+    audioId = item.id;
+    playedAudioAhead = !fromServer;
+    release(musicNext);
+    applyVolumes();
+    if (unlocked && !held) playEl(music);
+    else music.pause();
+    line(musicLine, "Music", item);
+    if (window.Visuals) Visuals.tap(music);
+  }
+
+  function applyAudio(audio, force) {
+    if (!force && playedAudioAhead && audio && leftAudioId && String(audio.id) === String(leftAudioId)) return;
+    if (!force && audio && String(audio.id) === String(audioId)) {
+      playedAudioAhead = false;
+      leftAudioId = "";
+    }
     const embed = audio && (audio.playback === "spotify" || audio.playback === "spotify-playlist") && audio.spotify_id;
     if (embed) {
       music.pause();
+      musicNext.pause();
       const kind = audio.playback === "spotify-playlist" ? "playlist" : "track";
       const src = "https://open.spotify.com/embed/" + kind + "/" + encodeURIComponent(audio.spotify_id) + "?utm_source=generator&theme=0";
-      if (audio.id !== audioId) {
+      if (force || String(audio.id) !== String(audioId)) {
         audioId = audio.id;
         spotify.src = src;
         spotifyAnchor = performance.now();
@@ -150,25 +264,105 @@
     if (!audio || !audio.stream_url) {
       if (audioId) {
         music.pause();
-        music.removeAttribute("src");
+        release(music);
         audioId = "";
+        playedAudioAhead = false;
+        leftAudioId = "";
       }
       return;
     }
-    if (audio.id === audioId) return;
+    if (!force && String(audio.id) === String(audioId)) return;
+    if (musicNext.getAttribute("src") && String(musicNext.dataset.id) === String(audio.id)) {
+      promoteAudio(audio, true);
+      return;
+    }
+    playedAudioAhead = false;
+    leftAudioId = "";
     audioId = audio.id;
+    stamp(music);
     music.src = audio.stream_url;
     if (unlocked && !held) playEl(music);
   }
 
-  function applyVolumes() {
-    const hearMovie = args.soundtrack === "movie";
-    const pictureVolume = hearMovie ? 1 : Number(args.pictureVolume);
-    const level = Number.isFinite(pictureVolume) ? Math.max(0, Math.min(1, pictureVolume)) : 0;
-    picture.volume = level;
-    picture.muted = level <= 0.001;
-    const musicVolume = Number(args.musicVolume);
-    music.volume = Number.isFinite(musicVolume) ? Math.max(0, Math.min(1, musicVolume)) : 0.85;
+  function primeVideo(item) {
+    const wanted = item && item.stream_url && (args.pictureMode || "") !== "generated" && String(item.id) !== String(videoId)
+      ? String(item.id) : "";
+    if (wanted && back.getAttribute("src") && String(back.dataset.id) === wanted) return;
+    if (!wanted) {
+      if (back.getAttribute("src")) release(back);
+      return;
+    }
+    stamp(back);
+    back.dataset.id = wanted;
+    back.muted = true;
+    back.preload = "auto";
+    back.src = item.stream_url;
+    try { back.load(); } catch (error) { /* buffering */ }
+  }
+
+  function primeAudio(item) {
+    const stream = item && item.stream_url && item.playback !== "spotify" && item.playback !== "spotify-playlist";
+    const wanted = stream && String(item.id) !== String(audioId) ? String(item.id) : "";
+    if (wanted && musicNext.getAttribute("src") && String(musicNext.dataset.id) === wanted) return;
+    if (!wanted) {
+      if (musicNext.getAttribute("src")) release(musicNext);
+      return;
+    }
+    stamp(musicNext);
+    musicNext.dataset.id = wanted;
+    musicNext.muted = true;
+    musicNext.preload = "auto";
+    musicNext.src = item.stream_url;
+    try { musicNext.load(); } catch (error) { /* buffering */ }
+  }
+
+  function bufferedVideo(item) {
+    return Boolean(item && item.stream_url && back.getAttribute("src") && String(back.dataset.id) === String(item.id));
+  }
+
+  function goNextVideo(reason) {
+    if (reason === "click") {
+      held = false;
+      thaw();
+    }
+    if ((args.pictureMode || "") === "generated") {
+      send("next-video", reason);
+      return;
+    }
+    const upcoming = args.upcomingVideo;
+    if (bufferedVideo(upcoming)) {
+      promoteVideo(upcoming, false);
+      sendQuiet("refill-video", upcoming);
+      return;
+    }
+    send("next-video", reason);
+  }
+
+  function goNextAudio(reason) {
+    const mode = args.soundtrack || "free";
+    if (reason === "click") {
+      held = false;
+      thaw();
+    }
+    if (mode === "playlist" || mode === "none" || mode === "movie") {
+      send("next-audio", reason);
+      return;
+    }
+    const upcoming = args.upcomingAudio;
+    if (upcoming && upcoming.stream_url && musicNext.getAttribute("src") && String(musicNext.dataset.id) === String(upcoming.id)) {
+      promoteAudio(upcoming, false);
+      sendQuiet("refill-audio", upcoming);
+      return;
+    }
+    if (upcoming && upcoming.spotify_id) {
+      leftAudioId = String(audioId || "");
+      applyAudio(upcoming, true);
+      playedAudioAhead = true;
+      line(musicLine, "Music", upcoming);
+      sendQuiet("refill-audio", upcoming);
+      return;
+    }
+    send("next-audio", reason);
   }
 
   function tripSpeed() {
@@ -182,7 +376,7 @@
 
   function freeze() {
     if (window.Visuals) {
-      const position = ((music.currentTime || picture.currentTime || 0) * 1000);
+      const position = ((music.currentTime || front.currentTime || 0) * 1000);
       Visuals.notePlayback({ position: position, paused: true, spotify: spotifyOn });
       Visuals.setFrozen(true);
     }
@@ -203,8 +397,10 @@
 
   function pauseAll() {
     held = true;
-    picture.pause();
+    front.pause();
+    back.pause();
     music.pause();
+    musicNext.pause();
     spotifyCommand("pause");
     freeze();
   }
@@ -221,7 +417,7 @@
       Visuals.wake();
       Visuals.setFrozen(false);
     }
-    if (picture.style.visibility !== "hidden") playEl(picture);
+    if (front.style.visibility !== "hidden") playEl(front);
     if (!spotifyOn) playEl(music);
     if ((args.pictureMode || "") === "generated" && window.Generated) {
       Generated.attach();
@@ -230,12 +426,15 @@
   }
 
   function render(next) {
+    const previous = args;
     args = next || {};
     if (Number(args.seq) !== lastSeq) {
       lastSeq = Number(args.seq) || 0;
       pending = false;
       loading.hidden = true;
     }
+    const videoStale = playedAhead && leftVideoId && args.video && String(args.video.id) === String(leftVideoId);
+    const audioStale = playedAudioAhead && leftAudioId && args.audio && String(args.audio.id) === String(leftAudioId);
     if (window.Visuals) {
       Visuals.setMode(args.visual || "off");
       Visuals.setAmount(args.visualAmount == null ? 0.4 : args.visualAmount);
@@ -247,48 +446,94 @@
     applyVolumes();
     applyVideo(args.video || null);
     applyAudio(args.audio || null);
-    line(pictureLine, "Picture", args.video);
-    line(musicLine, "Music", args.soundtrack === "movie" ? { title: "The picture's own audio", source_label: "Movie audio" } : args.audio);
+    primeVideo(args.upcomingVideo || null);
+    primeAudio(args.upcomingAudio || null);
+    const pictureItem = videoStale && (args.upcomingVideo || previous.upcomingVideo)
+      ? (args.upcomingVideo || previous.upcomingVideo)
+      : args.video;
+    let musicItem = audioStale && (args.upcomingAudio || previous.upcomingAudio)
+      ? (args.upcomingAudio || previous.upcomingAudio)
+      : args.audio;
+    if ((args.soundtrack || "") === "movie") {
+      musicItem = { title: "The picture's own audio", source_label: "Movie audio" };
+    }
+    line(pictureLine, "Picture", pictureItem);
+    line(musicLine, "Music", musicItem);
     statusLine.textContent = pending ? "" : (args.error || "");
     if (unlocked && (pictureReady() || soundReady())) veil.hidden = true;
   }
 
-  picture.addEventListener("loadedmetadata", function () {
-    const clip = Number(args.clip) || 0;
-    const dur = picture.duration;
-    if (clip > 0 && isFinite(dur) && dur > clip + 12) {
-      const start = 5 + Math.random() * Math.max(0, dur - clip - 10);
-      clipEnd = start + clip;
-      try { picture.currentTime = start; } catch (error) { clipEnd = start + clip; }
-    } else {
-      clipEnd = Infinity;
-    }
-  });
+  function armVideo(el) {
+    el.addEventListener("loadedmetadata", function () {
+      const clip = Number(args.clip) || 0;
+      const dur = el.duration;
+      let end = Infinity;
+      if (clip > 0 && isFinite(dur) && dur > clip + 12) {
+        const start = 5 + Math.random() * Math.max(0, dur - clip - 10);
+        end = start + clip;
+        try { el.currentTime = start; } catch (error) { end = start + clip; }
+      }
+      el.dataset.clipEnd = String(end);
+    });
+    el.addEventListener("timeupdate", function () {
+      if (el !== front) return;
+      const end = Number(el.dataset.clipEnd);
+      if (!isFinite(end)) return;
+      if (el.currentTime < end - 0.25) return;
+      el.dataset.clipEnd = "Infinity";
+      if (args.autoVideo && !held) goNextVideo("ended");
+      else el.pause();
+    });
+    el.addEventListener("ended", function () {
+      if (el !== front) return;
+      if (args.autoVideo && !held) goNextVideo("ended");
+    });
+    el.addEventListener("error", function () {
+      const token = el._hipnoToken || 0;
+      const wasFront = el === front;
+      queueMicrotask(function () {
+        if ((el._hipnoToken || 0) !== token) return;
+        if (!wasFront) {
+          if (!el.getAttribute("src")) return;
+          el.dataset.id = "";
+          return;
+        }
+        if (!el.getAttribute("src")) return;
+        if (!videoId || String(videoId).indexOf("generated") === 0) return;
+        goNextVideo("error");
+      });
+    });
+  }
 
-  picture.addEventListener("timeupdate", function () {
-    if (picture.currentTime < clipEnd - 0.25) return;
-    clipEnd = Infinity;
-    if (args.autoVideo) send("next-video", "ended");
-    else picture.pause();
-  });
+  function armMusic(el) {
+    el.addEventListener("ended", function () {
+      if (el !== music) return;
+      if (args.autoAudio && (args.soundtrack || "free") === "free") goNextAudio("ended");
+    });
+    el.addEventListener("error", function () {
+      const token = el._hipnoToken || 0;
+      const wasMusic = el === music;
+      queueMicrotask(function () {
+        if ((el._hipnoToken || 0) !== token) return;
+        if (!wasMusic) {
+          if (!el.getAttribute("src")) return;
+          el.dataset.id = "";
+          return;
+        }
+        if (!el.getAttribute("src")) return;
+        if (!audioId || spotifyOn) return;
+        goNextAudio("error");
+      });
+    });
+    el.addEventListener("playing", function () {
+      if (el === music && window.Visuals) Visuals.tap(el);
+    });
+  }
 
-  picture.addEventListener("ended", function () {
-    if (args.autoVideo) send("next-video", "ended");
-  });
-
-  picture.addEventListener("error", function () {
-    if (!videoId || videoId.indexOf("generated") === 0) return;
-    send("next-video", "error");
-  });
-
-  music.addEventListener("ended", function () {
-    if (args.autoAudio && (args.soundtrack || "free") === "free") send("next-audio", "ended");
-  });
-
-  music.addEventListener("error", function () {
-    if (!audioId || spotifyOn) return;
-    send("next-audio", "error");
-  });
+  armVideo(front);
+  armVideo(back);
+  armMusic(music);
+  armMusic(musicNext);
 
   document.getElementById("start").addEventListener("click", function () {
     unlocked = true;
@@ -307,10 +552,10 @@
   });
 
   document.getElementById("keep").addEventListener("click", function () {
-    clipEnd = Infinity;
+    front.dataset.clipEnd = "Infinity";
   });
-  document.getElementById("next-picture").addEventListener("click", function () { send("next-video", "click"); });
-  document.getElementById("next-song").addEventListener("click", function () { send("next-audio", "click"); });
+  document.getElementById("next-picture").addEventListener("click", function () { goNextVideo("click"); });
+  document.getElementById("next-song").addEventListener("click", function () { goNextAudio("click"); });
   document.getElementById("new-pair").addEventListener("click", function () { send("new-pair", "click"); });
   document.getElementById("go-full").addEventListener("click", function () {
     const stage = document.getElementById("stage");
@@ -333,21 +578,25 @@
       if (!unlocked) return;
       if (held) resumeAll();
       else pauseAll();
-    } else if (event.key === "ArrowRight") send("next-video", "click");
-    else if (event.key === "ArrowDown") send("next-audio", "click");
+    } else if (event.key === "ArrowRight") goNextVideo("click");
+    else if (event.key === "ArrowDown") goNextAudio("click");
     else if (event.key === "r" || event.key === "R") send("new-pair", "click");
     else if (event.key === "f" || event.key === "F") document.getElementById("go-full").click();
   });
 
   function pump() {
+    const mode = args.soundtrack || "free";
+    if (!held && args.autoAudio && mode === "free" && music.getAttribute("src") && music.ended) {
+      goNextAudio("ended");
+    }
     if (window.Visuals && !held) {
       if (music.getAttribute("src") && !music.paused && !music.ended) {
         Visuals.notePlayback({ position: music.currentTime * 1000, paused: false, spotify: false });
-      } else if (args.soundtrack === "movie" && picture.getAttribute("src") && !picture.paused && !picture.ended) {
-        Visuals.notePlayback({ position: picture.currentTime * 1000, paused: false, spotify: false });
+      } else if (args.soundtrack === "movie" && front.getAttribute("src") && !front.paused && !front.ended) {
+        Visuals.notePlayback({ position: front.currentTime * 1000, paused: false, spotify: false });
       } else if (spotifyOn) {
         Visuals.notePlayback({ position: performance.now() - spotifyAnchor, paused: false, spotify: true });
-      } else if (picture.getAttribute("src") && !picture.paused && !picture.ended) {
+      } else if (front.getAttribute("src") && !front.paused && !front.ended) {
         Visuals.notePlayback({ position: performance.now(), paused: false, spotify: false });
       }
     }
