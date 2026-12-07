@@ -5,6 +5,7 @@ Run locally:  streamlit run streamlit_app.py
 
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
 
@@ -15,6 +16,9 @@ import catalog
 
 ROOT = Path(__file__).resolve().parent
 PLAYER = components.declare_component("hipnotoad", path=str(ROOT / "component"))
+DONATE_URL = "https://aiupscalellc.netlify.app/donate"
+TOAD_PATH = ROOT / "assets" / "hipnotoad.jpg"
+LOGO_PATH = ROOT / "assets" / "ai-upscale.jpg"
 
 VISUALS = [
     ("off", "Overlay off"),
@@ -379,6 +383,8 @@ def main() -> None:
           .block-container { max-width: 100%; padding-top: 1.1rem; padding-bottom: 0.6rem; }
           [data-testid="stHeader"] { background: transparent; }
           iframe { border: 0; border-radius: 12px; }
+          a.donate-logo img { width: 100%; border-radius: 10px; display: block; }
+          a.donate-logo:hover img { outline: 2px solid #e2a04a; outline-offset: 2px; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -403,8 +409,16 @@ def main() -> None:
     audio_ids = [row["id"] for row in sources if row["kind"] == "audio" and row["selectable"]]
 
     with st.sidebar:
-        st.markdown("## HipnoToad")
+        mark, name = st.columns([1, 3], vertical_alignment="center")
+        mark.image(str(TOAD_PATH), width=84)
+        name.markdown("## HipnoToad")
         st.caption("The picture and the song are chosen separately. The overlay sits on the picture.")
+        logo = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
+        st.markdown(
+            f'<a class="donate-logo" href="{DONATE_URL}" target="_blank" rel="noopener noreferrer">'
+            f'<img src="data:image/jpeg;base64,{logo}" alt="AI Upscale"></a>',
+            unsafe_allow_html=True,
+        )
         c1, c2 = st.columns(2)
         if c1.button("Find a reel", type="primary", use_container_width=True):
             fetch("both")
