@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HipnoToad</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    html, body { height: 100%; overflow: hidden; }
+    #nowbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 5;
+      display: flex;
+      justify-content: space-between;
+      gap: 0.8rem;
+      align-items: center;
+      padding: 0.65rem 0.85rem;
+      background: rgba(18, 16, 13, 0.9);
+      border-top: 1px solid rgba(244, 239, 230, 0.16);
+      backdrop-filter: blur(14px);
+    }
+    body.spotify-on #nowbar { bottom: 152px; }
+    #nowbar .who { min-width: 0; flex: 1; }
+    #nowbar .line {
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 0.92rem;
+    }
+    #nowbar .line strong {
+      font-family: Georgia, "Iowan Old Style", serif;
+      font-weight: 500;
+    }
+    #nowbar .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+    #spotify {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: 152px;
+      border: 0;
+      z-index: 6;
+      background: #100e0b;
+    }
+    #spotify[hidden] { display: none !important; }
+    #tap {
+      position: absolute;
+      inset: 0;
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.45);
+    }
+    #tap[hidden] { display: none !important; }
+    #status-line {
+      margin: 0.2rem 0 0;
+      color: #ffb2a6;
+      font-size: 0.8rem;
+      min-height: 0;
+    }
+    #status-line:empty { display: none; }
+  </style>
+</head>
+<body>
+  <div id="stage" tabindex="0">
+    <video id="picture" playsinline preload="auto"></video>
+    <video id="standby" class="back" playsinline preload="auto" muted></video>
+    <canvas id="generated" hidden></canvas>
+    <canvas id="visuals" aria-hidden="true"></canvas>
+    <iframe id="spotify" hidden title="Spotify" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>
+    <div id="veil">
+      <p class="eyebrow">Picture underneath. Soundtrack on top.</p>
+      <h1>HipnoToad</h1>
+      <p class="lede">An open film plays as the picture. A separate song plays over it. The overlay and the color drift sit on the clip.</p>
+      <button id="start" class="primary" type="button">Start the vibe</button>
+      <p id="boot" class="hint">The first click starts the picture and the song.</p>
+    </div>
+    <div id="loading" hidden>Finding a new reel…</div>
+    <div id="tap" hidden>
+      <button id="tap-play" class="primary" type="button">Tap to play</button>
+    </div>
+    <div id="nowbar">
+      <div class="who">
+        <p id="picture-line" class="line"><strong>Picture</strong> Waiting</p>
+        <p id="music-line" class="line"><strong>Music</strong> Waiting</p>
+        <p id="status-line"></p>
+      </div>
+      <div class="actions">
+        <button id="keep" type="button" title="Plays the rest of this picture. The music keeps going.">Keep this</button>
+        <button id="next-picture" type="button">Next picture</button>
+        <button id="next-song" type="button">Next song</button>
+        <button id="new-pair" type="button">New pair</button>
+        <button id="go-full" type="button">Full screen</button>
+      </div>
+    </div>
+  </div>
+  <script src="visuals.js"></script>
+  <script src="trip.js"></script>
+  <script src="generated.js"></script>
+  <script src="player.js"></script>
+</body>
+</html>
