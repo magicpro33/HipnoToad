@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HipnoToad</title>
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <style>
     html, body { height: 100%; overflow: hidden; }
     #nowbar {
@@ -146,6 +146,7 @@
   <div id="stage" tabindex="0">
     <video id="picture" playsinline preload="auto"></video>
     <video id="standby" class="back" playsinline preload="auto" muted></video>
+    <img id="poster" src="hipnotoad.jpg" alt="HipnoToad" hidden>
     <canvas id="generated" hidden></canvas>
     <canvas id="visuals" aria-hidden="true"></canvas>
     <iframe id="spotify" hidden title="Spotify" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>
@@ -189,6 +190,6 @@
   <script src="visuals.js?v=5"></script>
   <script src="trip.js?v=5"></script>
   <script src="generated.js?v=4"></script>
-  <script src="player.js?v=9"></script>
+  <script src="player.js?v=10"></script>
 </body>
 </html>

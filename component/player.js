@@ -46,6 +46,7 @@
   const pictureLine = document.getElementById("picture-line");
   const musicLine = document.getElementById("music-line");
   const statusLine = document.getElementById("status-line");
+  const poster = document.getElementById("poster");
 
   let args = {};
   let unlocked = false;
@@ -147,6 +148,25 @@
     return Boolean(args.video && (args.video.stream_url || args.video.playback === "generated"));
   }
 
+  function hasFrame(el) {
+    return Boolean(
+      el
+      && el.style.visibility !== "hidden"
+      && el.getAttribute("src")
+      && !el.error
+      && el.readyState >= 2
+      && el.videoWidth > 0
+    );
+  }
+
+  function paintPoster() {
+    const generatedOn = generated && !generated.hidden;
+    const live = hasFrame(front);
+    const show = unlocked && veil.hidden && !generatedOn && !live;
+    if (poster) poster.hidden = !show;
+    front.classList.toggle("nofeed", show);
+  }
+
   function stamp(el) {
     el._hipnoToken = (el._hipnoToken || 0) + 1;
   }
@@ -201,6 +221,7 @@
     if (unlocked && !held) playEl(front);
     else front.pause();
     line(pictureLine, "Picture", item);
+    paintPoster();
   }
 
   function loadFront(video) {
@@ -216,6 +237,7 @@
     front.style.filter = "";
     front.style.transform = "";
     front.src = video.stream_url;
+    paintPoster();
     if (unlocked && !held) playEl(front);
   }
 
@@ -579,6 +601,7 @@
     const showing = Boolean(front.getAttribute("src") && !front.error);
     if (unlocked && !pictureReady() && !showing) loading.hidden = false;
     else if (!pending && (pictureReady() || showing)) loading.hidden = true;
+    paintPoster();
     paintFullscreen();
   }
 
@@ -601,6 +624,7 @@
           return;
         }
         if (el !== front) return;
+        paintPoster();
         Streamlit.setComponentValue({
           action: "drop-video",
           reason: "error",
@@ -637,8 +661,15 @@
           promoteVideo(item, true);
         }
       }
+      paintPoster();
       if (!unlocked || held || el !== front || !front.paused) return;
       playEl(front);
+    });
+    el.addEventListener("waiting", function () {
+      if (el === front) paintPoster();
+    });
+    el.addEventListener("emptied", function () {
+      if (el === front) paintPoster();
     });
     el.addEventListener("ended", function () {
       if (el !== front) return;
@@ -649,6 +680,7 @@
       const wasFront = el === front;
       queueMicrotask(function () {
         if ((el._hipnoToken || 0) !== token) return;
+        if (wasFront) paintPoster();
         if (!wasFront) {
           if (!el.getAttribute("src")) return;
           if (stagingId && String(el.dataset.id) === stagingId) {
