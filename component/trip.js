@@ -63,6 +63,11 @@
     return { filter: parts.join(" "), transform: transform };
   }
 
+  function isWebm(video) {
+    const src = (video.currentSrc || video.getAttribute("src") || "").split("?")[0].toLowerCase();
+    return src.endsWith(".webm");
+  }
+
   function paint() {
     const style = mode === "off" ? { filter: "", transform: "" } : look(phase);
     const generated = node("generated");
@@ -70,7 +75,7 @@
     if (generated) targets.push(generated);
     for (const video of targets) {
       const hiddenGenerated = video === generated && generated.hidden;
-      if (mode === "off" || hiddenGenerated || (video.classList && video.classList.contains("back"))) {
+      if (mode === "off" || hiddenGenerated || isWebm(video) || (video.classList && video.classList.contains("back"))) {
         clear(video);
         continue;
       }

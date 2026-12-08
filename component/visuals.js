@@ -30,8 +30,6 @@ const Visuals = (() => {
     canvas = document.getElementById("visuals");
     if (canvas) ctx = canvas.getContext("2d", { alpha: true });
     arm(musicEl);
-    arm(document.getElementById("picture"));
-    arm(document.getElementById("standby"));
   }
 
   function arm(el) {

@@ -118,6 +118,7 @@ def ensure_state() -> None:
         "status": "",
         "recent": [],
         "seq": 0,
+        "started": False,
         "handled_tick": 0,
         "error_strikes": 0,
         "playlists": [],
@@ -556,6 +557,124 @@ def ensure_buffers() -> None:
         kick_buffer("next_audio")
 
 
+_opening_ready: dict[str, dict[str, dict | None]] = {}
+_opening_inflight: dict[str, dict[str, bool]] = {}
+_opening_generation: dict[str, dict[str, int]] = {}
+_opening_retry: dict[str, dict[str, float]] = {}
+
+
+def _opening_tables(sid: str) -> tuple[dict, dict, dict]:
+    ready = _opening_ready.setdefault(sid, {"video": None, "audio": None})
+    inflight = _opening_inflight.setdefault(sid, {"video": False, "audio": False})
+    generation = _opening_generation.setdefault(sid, {"video": 0, "audio": 0})
+    return ready, inflight, generation
+
+
+def invalidate_opening() -> None:
+    with _buffer_lock:
+        ready, _inflight, generation = _opening_tables(session_key())
+        retry = _opening_retry.setdefault(session_key(), {})
+        for kind in ("video", "audio"):
+            generation[kind] = int(generation.get(kind) or 0) + 1
+            ready[kind] = None
+            retry[kind] = 0
+
+
+def opening_in_flight() -> bool:
+    with _buffer_lock:
+        _ready, inflight, _generation = _opening_tables(session_key())
+        return any(bool(inflight.get(kind)) for kind in ("video", "audio"))
+
+
+def kick_opening(kind: str) -> None:
+    if kind == "video":
+        if st.session_state.picture_mode == "generated" or st.session_state.get("video"):
+            return
+    elif audio_choice() is None or st.session_state.get("audio"):
+        return
+    sources = [] if kind == "video" else (audio_choice() or [])
+    query = query_for(kind, sources)
+    sid = session_key()
+    now = time.monotonic()
+    with _buffer_lock:
+        ready, inflight, generation = _opening_tables(sid)
+        retry = _opening_retry.setdefault(sid, {})
+        if now < float(retry.get(kind) or 0):
+            return
+        if ready.get(kind) or inflight.get(kind):
+            return
+        inflight[kind] = True
+        token = int(generation.get(kind) or 0)
+
+    def work() -> None:
+        status, payload = run_pick(query)
+        item = payload.get(kind) if status == 200 and isinstance(payload, dict) else None
+        if item:
+            item = normalize_item(kind, item)
+        with _buffer_lock:
+            ready_box, inflight_box, generation_box = _opening_tables(sid)
+            if int(generation_box.get(kind) or 0) != token:
+                return
+            inflight_box[kind] = False
+            if item:
+                ready_box[kind] = item
+            else:
+                _opening_retry.setdefault(sid, {})[kind] = time.monotonic() + 4
+
+    threading.Thread(target=work, daemon=True).start()
+
+
+def adopt_opening() -> bool:
+    sid = session_key()
+    adopted: list[dict] = []
+    with _buffer_lock:
+        ready, _inflight, _generation = _opening_tables(sid)
+        for kind in ("video", "audio"):
+            item = ready.get(kind)
+            if not item or st.session_state.get(kind):
+                continue
+            st.session_state[kind] = item
+            ready[kind] = None
+            st.session_state["video_error" if kind == "video" else "audio_error"] = ""
+            adopted.append(item)
+    for item in adopted:
+        remember(item)
+    return bool(adopted)
+
+
+def ensure_opening() -> None:
+    """Find the first picture and song before Start is clicked."""
+    if st.session_state.picture_mode == "generated":
+        if not st.session_state.get("video"):
+            st.session_state.video = generated_item()
+            st.session_state.video_error = ""
+    elif not st.session_state.get("video"):
+        kick_opening("video")
+    soundtrack = st.session_state.soundtrack
+    if soundtrack == "playlist":
+        if not st.session_state.get("audio"):
+            playlist_item()
+    elif soundtrack in ("none", "movie"):
+        return
+    elif not st.session_state.get("audio"):
+        kick_opening("audio")
+
+
+def missing_media() -> str | None:
+    need_video = st.session_state.picture_mode != "generated" and not st.session_state.get("video")
+    if st.session_state.soundtrack == "playlist":
+        need_audio = not st.session_state.get("audio")
+    else:
+        need_audio = audio_choice() is not None and not st.session_state.get("audio")
+    if need_video and need_audio:
+        return "both"
+    if need_video:
+        return "video"
+    if need_audio:
+        return "audio"
+    return None
+
+
 def playback_signature() -> tuple:
     return (
         st.session_state.genre,
@@ -576,6 +695,14 @@ def sync_buffer_signature() -> None:
     st.session_state.next_video = None
     st.session_state.next_audio = None
     invalidate_buffers()
+    if not st.session_state.get("started"):
+        st.session_state.video = None
+        st.session_state.audio = None
+        st.session_state.video_error = ""
+        st.session_state.audio_error = ""
+        invalidate_opening()
+        ensure_opening()
+        return
     if st.session_state.video and st.session_state.picture_mode != "generated":
         kick_buffer("next_video")
     if st.session_state.audio and audio_choice() is not None:
@@ -691,8 +818,34 @@ def handle_player(event) -> None:
             st.rerun()
     else:
         st.session_state.error_strikes = 0
-    if action == "start":
-        fetch("both")
+    if action in ("start", "arm"):
+        st.session_state.started = True
+        needed = missing_media()
+        if needed and not opening_in_flight():
+            if st.session_state.soundtrack == "playlist" and not st.session_state.get("audio"):
+                playlist_item()
+                needed = missing_media()
+            if needed:
+                fetch(needed)
+    elif action == "drop-video":
+        reported = event.get("item") if isinstance(event, dict) else None
+        bad_id = str((reported or {}).get("id") or "")
+        if bad_id:
+            remember({"id": bad_id})
+            current = st.session_state.get("video") or {}
+            nxt = st.session_state.get("next_video") or {}
+            if str(current.get("id") or "") == bad_id:
+                st.session_state.video = None
+            if str(nxt.get("id") or "") == bad_id:
+                st.session_state.next_video = None
+                invalidate_slot("next_video")
+            if not st.session_state.get("video"):
+                if st.session_state.get("next_video"):
+                    take_buffered("video", None, allow_fetch=True)
+                else:
+                    fetch("video")
+            else:
+                kick_buffer("next_video")
     elif action == "next-video":
         take_buffered("video", event, allow_fetch=True)
     elif action == "refill-video":
@@ -745,7 +898,8 @@ def upcoming_item(slot: str, current):
 
 @st.fragment(run_every=1.0)
 def watch_prefetch() -> None:
-    changed = adopt_buffers()
+    changed = adopt_opening() or adopt_buffers()
+    ensure_opening()
     ensure_buffers()
     if changed:
         st.rerun()
@@ -798,7 +952,9 @@ def main() -> None:
     sync_buffer_signature()
     if st.session_state.pop("want_style_song", False):
         fetch("audio")
+    adopt_opening()
     adopt_buffers()
+    ensure_opening()
     apply_secrets()
     catalog.set_base_url(app_url())
     handle_spotify_return()
@@ -973,6 +1129,7 @@ def main() -> None:
         autoAudio=bool(st.session_state.auto_audio),
         error=st.session_state.status or "",
         seq=int(st.session_state.seq or 0),
+        started=bool(st.session_state.started),
         musicMenu=music_menu(),
         key="hipnotoad_player",
         default=None,

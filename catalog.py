@@ -1144,6 +1144,54 @@ def sanitize_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
 
 
+def commons_video_url(info: dict, videoinfo: dict) -> str:
+    """Pick a browser-sized picture file. Huge WebM originals and MPEG-4 .mov
+    transcodes often play sound with a blank picture."""
+    ranked = []
+    for row in (videoinfo or {}).get("derivatives") or []:
+        src = str(row.get("src") or "")
+        kind = str(row.get("type") or "").lower()
+        try:
+            width = int(row.get("width") or 0)
+        except (TypeError, ValueError):
+            width = 0
+        if not src.startswith("https://") or width <= 0:
+            continue
+        if "mpeg4" in kind or "mp4v" in kind or kind.startswith("video/quicktime"):
+            continue
+        if kind.startswith("video/mp4") or "avc1" in kind:
+            score = 80
+        elif "webm" in kind or "vp9" in kind or "vp8" in kind or "vp09" in kind:
+            score = 40
+        else:
+            continue
+        if 480 <= width <= 1280:
+            score += 30
+        elif width < 480:
+            score += 8
+        else:
+            score -= 25
+        ranked.append((score, abs(width - 720), src))
+    if ranked:
+        ranked.sort(key=lambda row: (-row[0], row[1]))
+        return ranked[0][2]
+    mime = str(info.get("mime") or "").lower()
+    try:
+        width = int(info.get("width") or 0)
+    except (TypeError, ValueError):
+        width = 0
+    src = str(info.get("url") or "")
+    if not src.startswith("https://") or not mime.startswith("video/") or width <= 0:
+        return ""
+    if "ogg" in mime or "quicktime" in mime:
+        return ""
+    if mime == "video/mp4":
+        return src
+    if "webm" in mime and width <= 1280:
+        return src
+    return ""
+
+
 def commons_search(search: str, want: str) -> dict:
     cache_key = "commons:" + search
     now = time.time()
@@ -1179,8 +1227,9 @@ def commons_search(search: str, want: str) -> dict:
             "gsrnamespace": "6",
             "gsrlimit": "8",
             "gsroffset": str(offset),
-            "prop": "imageinfo",
+            "prop": "imageinfo|videoinfo",
             "iiprop": "url|mime|size|extmetadata",
+            "viprop": "derivatives",
         }
     )
     data = get_json(url, timeout=30)
@@ -1219,7 +1268,11 @@ def commons_search(search: str, want: str) -> dict:
         license_name = ((ext.get("LicenseShortName") or {}).get("value")) or "Free license"
         license_url = ((ext.get("LicenseUrl") or {}).get("value")) or ""
         artist = strip_html(((ext.get("Artist") or {}).get("value")) or "")
-        url_value = info.get("url") or ""
+        if want == "video":
+            videoinfo = (page.get("videoinfo") or [{}])[0]
+            url_value = commons_video_url(info, videoinfo)
+        else:
+            url_value = info.get("url") or ""
         if not url_value:
             continue
         found.append(
