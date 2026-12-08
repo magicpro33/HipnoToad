@@ -459,6 +459,7 @@
     }
     line(pictureLine, "Picture", pictureItem);
     line(musicLine, "Music", musicItem);
+    paintMusicMenu();
     statusLine.textContent = pending ? "" : (args.error || "");
     if (unlocked && (pictureReady() || soundReady())) veil.hidden = true;
   }
@@ -551,9 +552,6 @@
     startPlayback();
   });
 
-  document.getElementById("keep").addEventListener("click", function () {
-    front.dataset.clipEnd = "Infinity";
-  });
   document.getElementById("next-picture").addEventListener("click", function () { goNextVideo("click"); });
   document.getElementById("next-song").addEventListener("click", function () { goNextAudio("click"); });
   document.getElementById("new-pair").addEventListener("click", function () { send("new-pair", "click"); });
@@ -563,7 +561,81 @@
     else stage.requestFullscreen();
   });
 
+  function closeMusicMenu() {
+    const menu = document.getElementById("music-pick-menu");
+    const button = document.getElementById("music-pick-button");
+    if (!menu || !button) return;
+    menu.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  }
+
+  function paintMusicMenu() {
+    const spec = args.musicMenu || {};
+    const pick = document.getElementById("music-pick");
+    const menu = document.getElementById("music-pick-menu");
+    const label = document.getElementById("music-pick-label");
+    const value = document.getElementById("music-pick-value");
+    const button = document.getElementById("music-pick-button");
+    const options = Array.isArray(spec.options) ? spec.options : [];
+    if (!pick || !menu) return;
+    if (!spec.kind || !options.length) {
+      pick.hidden = true;
+      closeMusicMenu();
+      return;
+    }
+    pick.hidden = false;
+    const title = spec.label || "Music style";
+    label.textContent = title;
+    button.title = title;
+    const current = options.find(function (row) { return row.id === spec.value; }) || options[0];
+    value.textContent = current ? current.label : title;
+    const signature = spec.kind + "|" + options.map(function (row) { return row.id; }).join("|");
+    if (menu.dataset.signature === signature) {
+      Array.prototype.forEach.call(menu.children, function (node) {
+        node.setAttribute("aria-selected", node.getAttribute("data-id") === spec.value ? "true" : "false");
+      });
+      return;
+    }
+    menu.replaceChildren();
+    options.forEach(function (row) {
+      const choice = document.createElement("button");
+      choice.type = "button";
+      choice.setAttribute("role", "option");
+      choice.setAttribute("data-id", row.id);
+      choice.setAttribute("aria-selected", row.id === spec.value ? "true" : "false");
+      choice.textContent = row.label;
+      menu.appendChild(choice);
+    });
+    menu.dataset.signature = signature;
+  }
+
+  document.getElementById("music-pick-button").addEventListener("click", function () {
+    const menu = document.getElementById("music-pick-menu");
+    const button = document.getElementById("music-pick-button");
+    const willOpen = menu.hidden;
+    menu.hidden = !willOpen;
+    button.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  });
+
+  document.getElementById("music-pick-menu").addEventListener("click", function (event) {
+    const choice = event.target.closest("[data-id]");
+    if (!choice) return;
+    const spec = args.musicMenu || {};
+    const picked = choice.getAttribute("data-id") || "";
+    closeMusicMenu();
+    if (!picked || !spec.kind || spec.kind === "locked" || picked === spec.value) return;
+    document.getElementById("music-pick-value").textContent = choice.textContent;
+    Streamlit.setComponentValue({
+      action: "music-menu",
+      reason: "click",
+      kind: spec.kind,
+      value: picked,
+      tick: Date.now(),
+    });
+  });
+
   document.getElementById("stage").addEventListener("click", function (event) {
+    if (!event.target.closest("#music-pick")) closeMusicMenu();
     if (event.target.closest("#nowbar, #veil, #tap, button, a, input, select, label")) return;
     if (!unlocked) return;
     if (held) resumeAll();
@@ -573,6 +645,7 @@
   window.addEventListener("keydown", function (event) {
     const tag = event.target && event.target.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (event.target.closest && event.target.closest("#music-pick")) return;
     if (event.code === "Space") {
       event.preventDefault();
       if (!unlocked) return;

@@ -218,6 +218,109 @@ def generated_item() -> dict:
     }
 
 
+def music_menu() -> dict:
+    """Choices for the full-screen bar. The list follows the soundtrack in use."""
+    mode = st.session_state.soundtrack
+    if mode == "playlist":
+        options = playlist_options()
+        current = str(catalog.load_config().get("spotify_playlist_id") or "")
+        if not options:
+            return {
+                "label": "Playlist",
+                "kind": "locked",
+                "value": "none",
+                "options": [{"id": "none", "label": "Add a playlist under Accounts"}],
+            }
+        return {"label": "Playlist", "kind": "playlist", "value": current, "options": options}
+    if mode in ("free", "spotify-random"):
+        options = [{"id": key, "label": label} for key, label in catalog.GENRES]
+        return {
+            "label": "Music style",
+            "kind": "genre",
+            "value": st.session_state.genre,
+            "options": options,
+        }
+    if mode == "movie":
+        return {
+            "label": "Movie audio",
+            "kind": "locked",
+            "value": "movie",
+            "options": [{"id": "movie", "label": "The picture's own sound"}],
+        }
+    return {
+        "label": "No audio",
+        "kind": "locked",
+        "value": "none",
+        "options": [{"id": "none", "label": "Sound is off"}],
+    }
+
+
+def ensure_playlist_choices() -> list[dict]:
+    if st.session_state.get("playlists_loaded"):
+        return list(st.session_state.playlists or [])
+    cfg = catalog.load_config()
+    if not cfg.get("spotify_refresh"):
+        st.session_state.playlists_loaded = True
+        return list(st.session_state.playlists or [])
+    try:
+        with st.spinner("Loading Spotify playlists…"):
+            st.session_state.playlists = catalog.spotify_playlists()
+    except catalog.ProviderError as exc:
+        st.session_state.status = str(exc)
+        st.session_state.playlists = list(st.session_state.playlists or [])
+    st.session_state.playlists_loaded = True
+    return list(st.session_state.playlists or [])
+
+
+def playlist_options() -> list[dict]:
+    rows = []
+    seen: set[str] = set()
+    for row in ensure_playlist_choices():
+        playlist_id = str(row.get("id") or "")
+        if not playlist_id or playlist_id in seen:
+            continue
+        seen.add(playlist_id)
+        name = str(row.get("name") or "Untitled playlist")
+        tracks = row.get("tracks") or 0
+        label = f"{name} ({tracks})" if tracks else name
+        rows.append({"id": playlist_id, "label": label})
+    cfg = catalog.load_config()
+    current = str(cfg.get("spotify_playlist_id") or "")
+    if current and current not in seen:
+        rows.insert(0, {
+            "id": current,
+            "label": cfg.get("spotify_playlist_name") or "Current playlist",
+        })
+    return rows
+
+
+def take_pending_music() -> None:
+    genre = str(st.session_state.pop("pending_genre", "") or "")
+    playlist_id = str(st.session_state.pop("pending_menu_playlist", "") or "")
+    if genre and genre in dict(catalog.GENRES) and genre != st.session_state.genre:
+        if st.session_state.soundtrack in ("free", "spotify-random"):
+            st.session_state.genre = genre
+            st.session_state.want_style_song = True
+    if playlist_id and st.session_state.soundtrack == "playlist":
+        apply_menu_playlist(playlist_id)
+
+
+def apply_menu_playlist(playlist_id: str) -> None:
+    rows = {str(row.get("id") or ""): row for row in (st.session_state.playlists or [])}
+    name = str((rows.get(playlist_id) or {}).get("name") or "")
+    try:
+        catalog.update_settings({
+            "spotify_playlist_id": playlist_id,
+            "spotify_playlist_name": name,
+        })
+    except catalog.ProviderError as exc:
+        st.session_state.status = str(exc)
+        return
+    st.session_state.form_playlist = playlist_id
+    playlist_item()
+    st.session_state.seq = int(st.session_state.seq or 0) + 1
+
+
 def playlist_item() -> None:
     cfg = catalog.load_config()
     playlist_id = str(cfg.get("spotify_playlist_id") or "")
@@ -591,6 +694,13 @@ def handle_player(event) -> None:
         take_buffered("audio", event, allow_fetch=False)
     elif action == "new-pair":
         fetch("both")
+    elif action == "music-menu":
+        kind = str(event.get("kind") or "")
+        value = str(event.get("value") or "")
+        if kind == "genre" and value:
+            st.session_state.pending_genre = value
+        elif kind == "playlist" and value:
+            st.session_state.pending_menu_playlist = value
     st.rerun()
 
 
@@ -675,7 +785,10 @@ def main() -> None:
         unsafe_allow_html=True,
     )
     ensure_state()
+    take_pending_music()
     sync_buffer_signature()
+    if st.session_state.pop("want_style_song", False):
+        fetch("audio")
     adopt_buffers()
     apply_secrets()
     catalog.set_base_url(app_url())
@@ -796,6 +909,7 @@ def main() -> None:
                 try:
                     with st.spinner("Loading playlists…"):
                         st.session_state.playlists = catalog.spotify_playlists()
+                        st.session_state.playlists_loaded = True
                 except catalog.ProviderError as exc:
                     st.session_state.status = str(exc)
             playlists = st.session_state.playlists or []
@@ -846,6 +960,7 @@ def main() -> None:
         autoAudio=bool(st.session_state.auto_audio),
         error=st.session_state.status or "",
         seq=int(st.session_state.seq or 0),
+        musicMenu=music_menu(),
         key="hipnotoad_player",
         default=None,
     )

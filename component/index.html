@@ -12,7 +12,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      z-index: 5;
+      z-index: 7;
       display: flex;
       justify-content: space-between;
       gap: 0.8rem;
@@ -35,7 +35,61 @@
       font-family: Georgia, "Iowan Old Style", serif;
       font-weight: 500;
     }
-    #nowbar .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; }
+    #nowbar .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; align-items: center; }
+    .music-pick { position: relative; }
+    .music-pick[hidden] { display: none !important; }
+    #music-pick-button {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.05rem;
+      min-width: 9.5rem;
+      max-width: 16rem;
+      padding: 0.28rem 0.85rem;
+      text-align: left;
+    }
+    #music-pick-label {
+      font-size: 0.62rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #cbbfae;
+    }
+    #music-pick-value {
+      max-width: 14rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 0.92rem;
+    }
+    #music-pick-menu {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 0.45rem);
+      z-index: 8;
+      width: max(100%, 16rem);
+      max-height: min(22rem, 58vh);
+      overflow: auto;
+      padding: 0.35rem;
+      border-radius: 0.9rem;
+      background: rgba(16, 14, 11, 0.96);
+      border: 1px solid rgba(244, 239, 230, 0.22);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+    #music-pick-menu[hidden] { display: none !important; }
+    #music-pick-menu button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      border-radius: 0.65rem;
+      padding: 0.45rem 0.7rem;
+      background: transparent;
+    }
+    #music-pick-menu button[aria-selected="true"] {
+      background: rgba(226, 160, 74, 0.18);
+      color: #f6e7c8;
+    }
+    #music-pick-menu button:hover { background: rgba(244, 239, 230, 0.08); }
     #spotify {
       position: absolute;
       left: 0;
@@ -125,7 +179,13 @@
         <p id="status-line"></p>
       </div>
       <div class="actions">
-        <button id="keep" type="button" title="Plays the rest of this picture. The music keeps going.">Keep this</button>
+        <div id="music-pick" class="music-pick" hidden>
+          <button id="music-pick-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span id="music-pick-label">Music style</span>
+            <span id="music-pick-value">Anything</span>
+          </button>
+          <div id="music-pick-menu" role="listbox" hidden></div>
+        </div>
         <button id="next-picture" type="button">Next picture</button>
         <button id="next-song" type="button">Next song</button>
         <button id="new-pair" type="button">New pair</button>
@@ -136,6 +196,6 @@
   <script src="visuals.js?v=4"></script>
   <script src="trip.js?v=4"></script>
   <script src="generated.js?v=4"></script>
-  <script src="player.js?v=4"></script>
+  <script src="player.js?v=6"></script>
 </body>
 </html>

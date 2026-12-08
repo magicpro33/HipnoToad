@@ -235,12 +235,6 @@ html.fs #stage-exit { display: inline-block; }
   cursor: pointer;
 }
 
-#keep.on {
-  opacity: 0.58;
-  border-color: rgba(226, 160, 74, 0.72);
-  color: #f6f1e7;
-}
-
 .brand {
   font-family: Georgia, serif;
   letter-spacing: 0.04em;
