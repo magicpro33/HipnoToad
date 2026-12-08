@@ -493,7 +493,8 @@
     }
     line(pictureLine, "Picture", pictureItem);
     line(musicLine, "Music", musicItem);
-    paintMusicMenu();
+    paintPick("music-pick", args.musicMenu || {});
+    paintPick("source-pick", args.sourceMenu || {});
     statusLine.textContent = pending ? "" : (args.error || "");
     if (unlocked && (pictureReady() || soundReady())) veil.hidden = true;
     if (unlocked && !pictureReady()) loading.hidden = false;
@@ -630,30 +631,37 @@
   document.addEventListener("fullscreenchange", paintFullscreen);
   document.addEventListener("webkitfullscreenchange", paintFullscreen);
 
-  function closeMusicMenu() {
-    const menu = document.getElementById("music-pick-menu");
-    const button = document.getElementById("music-pick-button");
+  function closePick(pick) {
+    if (!pick) return;
+    const menu = pick.querySelector(".music-pick-menu");
+    const button = pick.querySelector(".music-pick-button");
     if (!menu || !button) return;
     menu.hidden = true;
     button.setAttribute("aria-expanded", "false");
   }
 
-  function paintMusicMenu() {
-    const spec = args.musicMenu || {};
-    const pick = document.getElementById("music-pick");
-    const menu = document.getElementById("music-pick-menu");
-    const label = document.getElementById("music-pick-label");
-    const value = document.getElementById("music-pick-value");
-    const button = document.getElementById("music-pick-button");
+  function closeMusicMenus(except) {
+    Array.prototype.forEach.call(document.querySelectorAll(".music-pick"), function (pick) {
+      if (pick !== except) closePick(pick);
+    });
+  }
+
+  function paintPick(rootId, spec) {
+    const pick = document.getElementById(rootId);
+    if (!pick) return;
+    const menu = pick.querySelector(".music-pick-menu");
+    const label = pick.querySelector(".music-pick-label");
+    const value = pick.querySelector(".music-pick-value");
+    const button = pick.querySelector(".music-pick-button");
     const options = Array.isArray(spec.options) ? spec.options : [];
-    if (!pick || !menu) return;
+    if (!menu || !button) return;
     if (!spec.kind || !options.length) {
       pick.hidden = true;
-      closeMusicMenu();
+      closePick(pick);
       return;
     }
     pick.hidden = false;
-    const title = spec.label || "Music style";
+    const title = spec.label || "Music";
     label.textContent = title;
     button.title = title;
     const current = options.find(function (row) { return row.id === spec.value; }) || options[0];
@@ -678,22 +686,26 @@
     menu.dataset.signature = signature;
   }
 
-  document.getElementById("music-pick-button").addEventListener("click", function () {
-    const menu = document.getElementById("music-pick-menu");
-    const button = document.getElementById("music-pick-button");
-    const willOpen = menu.hidden;
-    menu.hidden = !willOpen;
-    button.setAttribute("aria-expanded", willOpen ? "true" : "false");
-  });
-
-  document.getElementById("music-pick-menu").addEventListener("click", function (event) {
-    const choice = event.target.closest("[data-id]");
+  document.querySelector("#nowbar .actions").addEventListener("click", function (event) {
+    const opener = event.target.closest(".music-pick-button");
+    if (opener) {
+      const pick = opener.closest(".music-pick");
+      const menu = pick.querySelector(".music-pick-menu");
+      const willOpen = menu.hidden;
+      closeMusicMenus(willOpen ? pick : null);
+      menu.hidden = !willOpen;
+      opener.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      return;
+    }
+    const choice = event.target.closest(".music-pick-menu [data-id]");
     if (!choice) return;
-    const spec = args.musicMenu || {};
+    const pick = choice.closest(".music-pick");
+    const spec = pick.id === "source-pick" ? (args.sourceMenu || {}) : (args.musicMenu || {});
     const picked = choice.getAttribute("data-id") || "";
-    closeMusicMenu();
+    closePick(pick);
     if (!picked || !spec.kind || spec.kind === "locked" || picked === spec.value) return;
-    document.getElementById("music-pick-value").textContent = choice.textContent;
+    const shown = pick.querySelector(".music-pick-value");
+    if (shown) shown.textContent = choice.textContent;
     Streamlit.setComponentValue({
       action: "music-menu",
       reason: "click",
@@ -704,7 +716,7 @@
   });
 
   document.getElementById("stage").addEventListener("click", function (event) {
-    if (!event.target.closest("#music-pick")) closeMusicMenu();
+    if (!event.target.closest(".music-pick")) closeMusicMenus();
     if (event.target.closest("#nowbar, #veil, button, a, input, select, label")) return;
     if (!unlocked) return;
     if (held) resumeAll();
@@ -714,7 +726,7 @@
   window.addEventListener("keydown", function (event) {
     const tag = event.target && event.target.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-    if (event.target.closest && event.target.closest("#music-pick")) return;
+    if (event.target.closest && event.target.closest(".music-pick")) return;
     if (event.code === "Space") {
       event.preventDefault();
       if (!unlocked) return;

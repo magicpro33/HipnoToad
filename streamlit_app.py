@@ -98,6 +98,7 @@ def ensure_state() -> None:
     defaults = {
         "genre": "electronic",
         "custom": "",
+        "audio_focus": "all",
         "picture_mode": "mix",
         "clip": 60,
         "soundtrack": "free",
@@ -265,6 +266,53 @@ def music_menu() -> dict:
     }
 
 
+def source_menu() -> dict:
+    """All turned-on catalogs, or one catalog, from the full-screen bar."""
+    mode = st.session_state.soundtrack
+    if mode == "playlist":
+        return {
+            "label": "Music source",
+            "kind": "locked",
+            "value": "playlist",
+            "options": [{"id": "playlist", "label": "Spotify playlist"}],
+        }
+    if mode == "spotify-random":
+        return {
+            "label": "Music source",
+            "kind": "locked",
+            "value": "spotify",
+            "options": [{"id": "spotify", "label": "Spotify"}],
+        }
+    if mode == "movie":
+        return {
+            "label": "Music source",
+            "kind": "locked",
+            "value": "movie",
+            "options": [{"id": "movie", "label": "Movie audio"}],
+        }
+    if mode == "none":
+        return {
+            "label": "Music source",
+            "kind": "locked",
+            "value": "none",
+            "options": [{"id": "none", "label": "No audio"}],
+        }
+    options = [{"id": "all", "label": "All sources"}]
+    for row in catalog.SOURCES:
+        if row["kind"] != "audio" or not row.get("selectable"):
+            continue
+        if row["id"] in ("spotify", "amazon"):
+            continue
+        ready, _message = catalog.configured(row["id"])
+        if not ready:
+            continue
+        options.append({"id": row["id"], "label": row["label"]})
+    current = str(st.session_state.get("audio_focus") or "all")
+    if current not in {row["id"] for row in options}:
+        current = "all"
+    return {"label": "Music source", "kind": "source", "value": current, "options": options}
+
+
 def ensure_playlist_choices() -> list[dict]:
     if st.session_state.get("playlists_loaded"):
         return list(st.session_state.playlists or [])
@@ -307,9 +355,19 @@ def playlist_options() -> list[dict]:
 def take_pending_music() -> None:
     genre = str(st.session_state.pop("pending_genre", "") or "")
     playlist_id = str(st.session_state.pop("pending_menu_playlist", "") or "")
+    focus = str(st.session_state.pop("pending_audio_focus", "") or "")
     if genre and genre in dict(catalog.GENRES) and genre != st.session_state.genre:
         if st.session_state.soundtrack in ("free", "spotify-random"):
             st.session_state.genre = genre
+            st.session_state.want_style_song = True
+    if focus and st.session_state.soundtrack == "free":
+        allowed = {"all"}
+        allowed.update(
+            row["id"] for row in catalog.SOURCES
+            if row["kind"] == "audio" and row.get("selectable") and row["id"] not in ("spotify", "amazon")
+        )
+        if focus in allowed and focus != str(st.session_state.get("audio_focus") or "all"):
+            st.session_state.audio_focus = focus
             st.session_state.want_style_song = True
     if playlist_id and st.session_state.soundtrack == "playlist":
         apply_menu_playlist(playlist_id)
@@ -398,6 +456,13 @@ def audio_choice() -> list[str] | None:
     if soundtrack == "spotify-random":
         return ["spotify"]
     free = [row for row in st.session_state.audio_sources if row != "spotify"]
+    focus = str(st.session_state.get("audio_focus") or "all")
+    known = {
+        row["id"] for row in catalog.SOURCES
+        if row["kind"] == "audio" and row.get("selectable") and row["id"] not in ("spotify", "amazon")
+    }
+    if focus != "all" and focus in known:
+        return [focus]
     return free or list(st.session_state.audio_sources)
 
 
@@ -683,6 +748,7 @@ def playback_signature() -> tuple:
         st.session_state.soundtrack,
         tuple(st.session_state.video_sources),
         tuple(st.session_state.audio_sources),
+        str(st.session_state.get("audio_focus") or "all"),
     )
 
 
@@ -692,6 +758,14 @@ def sync_buffer_signature() -> None:
     st.session_state.buffer_sig = signature
     if previous is None or previous == signature:
         return
+    music_changed = (
+        previous[0] != signature[0]
+        or previous[1] != signature[1]
+        or previous[3] != signature[3]
+        or previous[5] != signature[5]
+        or len(previous) < 7
+        or previous[6] != signature[6]
+    )
     st.session_state.next_video = None
     st.session_state.next_audio = None
     invalidate_buffers()
@@ -705,7 +779,15 @@ def sync_buffer_signature() -> None:
         return
     if st.session_state.video and st.session_state.picture_mode != "generated":
         kick_buffer("next_video")
-    if st.session_state.audio and audio_choice() is not None:
+    soundtrack = st.session_state.soundtrack
+    if music_changed and soundtrack == "playlist":
+        playlist_item()
+    elif music_changed and soundtrack in ("none", "movie"):
+        st.session_state.audio = None
+        st.session_state.audio_error = ""
+    elif music_changed and soundtrack in ("free", "spotify-random"):
+        st.session_state.want_style_song = True
+    elif st.session_state.audio and audio_choice() is not None:
         kick_buffer("next_audio")
 
 
@@ -863,6 +945,8 @@ def handle_player(event) -> None:
             st.session_state.pending_genre = value
         elif kind == "playlist" and value:
             st.session_state.pending_menu_playlist = value
+        elif kind == "source" and value:
+            st.session_state.pending_audio_focus = value
     st.rerun()
 
 
@@ -1131,6 +1215,7 @@ def main() -> None:
         seq=int(st.session_state.seq or 0),
         started=bool(st.session_state.started),
         musicMenu=music_menu(),
+        sourceMenu=source_menu(),
         key="hipnotoad_player",
         default=None,
     )

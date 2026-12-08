@@ -38,7 +38,7 @@
     #nowbar .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: flex-end; align-items: center; }
     .music-pick { position: relative; }
     .music-pick[hidden] { display: none !important; }
-    #music-pick-button {
+    .music-pick-button {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
@@ -48,20 +48,20 @@
       padding: 0.28rem 0.85rem;
       text-align: left;
     }
-    #music-pick-label {
+    .music-pick-label {
       font-size: 0.62rem;
       letter-spacing: 0.14em;
       text-transform: uppercase;
       color: #cbbfae;
     }
-    #music-pick-value {
+    .music-pick-value {
       max-width: 14rem;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       font-size: 0.92rem;
     }
-    #music-pick-menu {
+    .music-pick-menu {
       position: absolute;
       right: 0;
       bottom: calc(100% + 0.45rem);
@@ -75,8 +75,8 @@
       border: 1px solid rgba(244, 239, 230, 0.22);
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
     }
-    #music-pick-menu[hidden] { display: none !important; }
-    #music-pick-menu button {
+    .music-pick-menu[hidden] { display: none !important; }
+    .music-pick-menu button {
       display: block;
       width: 100%;
       text-align: left;
@@ -85,11 +85,11 @@
       padding: 0.45rem 0.7rem;
       background: transparent;
     }
-    #music-pick-menu button[aria-selected="true"] {
+    .music-pick-menu button[aria-selected="true"] {
       background: rgba(226, 160, 74, 0.18);
       color: #f6e7c8;
     }
-    #music-pick-menu button:hover { background: rgba(244, 239, 230, 0.08); }
+    .music-pick-menu button:hover { background: rgba(244, 239, 230, 0.08); }
     #spotify {
       position: absolute;
       left: 0;
@@ -166,11 +166,18 @@
       </div>
       <div class="actions">
         <div id="music-pick" class="music-pick" hidden>
-          <button id="music-pick-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-            <span id="music-pick-label">Music style</span>
-            <span id="music-pick-value">Anything</span>
+          <button class="music-pick-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span class="music-pick-label">Music style</span>
+            <span class="music-pick-value">Anything</span>
           </button>
-          <div id="music-pick-menu" role="listbox" hidden></div>
+          <div class="music-pick-menu" role="listbox" hidden></div>
+        </div>
+        <div id="source-pick" class="music-pick" hidden>
+          <button class="music-pick-button" type="button" aria-haspopup="listbox" aria-expanded="false">
+            <span class="music-pick-label">Music source</span>
+            <span class="music-pick-value">All sources</span>
+          </button>
+          <div class="music-pick-menu" role="listbox" hidden></div>
         </div>
         <button id="next-picture" type="button">Next picture</button>
         <button id="next-song" type="button">Next song</button>
@@ -182,6 +189,6 @@
   <script src="visuals.js?v=5"></script>
   <script src="trip.js?v=5"></script>
   <script src="generated.js?v=4"></script>
-  <script src="player.js?v=7"></script>
+  <script src="player.js?v=8"></script>
 </body>
 </html>

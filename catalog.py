@@ -672,7 +672,13 @@ def subject_clause(words: list[str]) -> str:
     safe = [w.replace('"', "") for w in words if w]
     if not safe:
         return ""
-    return "(" + " OR ".join(f'subject:"{w}"' for w in safe) + ")"
+    # Archive stores several tags in one subject string ("Electronic; Ambient").
+    # A subject:"electronic" phrase misses those, so search the words and then
+    # keep a track only when the word is in its subject or title.
+    parts = []
+    for word in safe:
+        parts.append(f'"{word}"' if " " in word else word)
+    return "(" + " OR ".join(parts) + ")"
 
 
 def choose_video_file(files: list[dict]):
@@ -783,6 +789,8 @@ def resolve_ia(doc: dict, kind: str, source_id: str, source_label: str, license_
     title = as_str(md.get("title")) or title or identifier
     if BAD_TITLE.search(title) or (kind == "video" and JUNK_TITLE.search(title)):
         raise ProviderError("skipped a talk or a junk upload")
+    if kind == "audio" and not matches_style(ctx, md.get("subject"), md.get("genre"), title):
+        raise ProviderError("skipped a track outside this style")
     chosen = choose_video_file(meta.get("files") or []) if kind == "video" else choose_audio_file(meta.get("files") or [])
     if not chosen:
         raise ProviderError("no playable file")
@@ -825,6 +833,31 @@ def words_for(genre: str, custom: str) -> list[str]:
     if custom:
         return [custom]
     return list(TERMS.get(genre, []))
+
+
+def _style_chunks(value, found: list[str]) -> None:
+    if isinstance(value, dict):
+        _style_chunks(value.get("name") or value.get("value") or "", found)
+    elif isinstance(value, (list, tuple)):
+        for part in value:
+            _style_chunks(part, found)
+    elif value:
+        found.append(str(value))
+
+
+def matches_style(ctx: "Ctx", *parts) -> bool:
+    """A chosen style has to appear as its own word in the track's tags or title."""
+    if not ctx.words:
+        return True
+    found: list[str] = []
+    for part in parts:
+        _style_chunks(part, found)
+    blob = " ".join(found).lower()
+    for word in ctx.words:
+        token = word.lower().strip()
+        if token and re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", blob):
+            return True
+    return False
 
 
 class Ctx:
@@ -969,9 +1002,9 @@ def pick_somafm(ctx: Ctx) -> dict:
         hints = SOMA_HINTS.get(ctx.genre) or ()
         if not hints or any(hint in blob for hint in hints):
             matched.append(channel)
-    if ctx.custom and not matched:
+    if not matched:
         raise ProviderError(f"no SomaFM station for {ctx.label}")
-    pool = matched or channels
+    pool = matched
     random.shuffle(pool)
     last = None
     for channel in pool[:6]:
@@ -1006,64 +1039,68 @@ def pick_somafm(ctx: Ctx) -> dict:
 
 
 def pick_openverse(ctx: Ctx) -> dict:
-    term = ctx.words[0] if ctx.words else random.choice(
+    terms = list(ctx.words) or [random.choice(
         ["instrumental", "ambient", "jazz", "electronic", "classical", "folk", "rock", "piano"]
-    )
+    )]
+    random.shuffle(terms)
     last = None
-    for page in (random.randint(1, 10), 1):
-        url = "https://api.openverse.org/v1/audio/?" + urllib.parse.urlencode(
-            {"q": term, "page": str(page), "page_size": "20", "mature": "false"}
-        )
-        try:
-            data = get_json(url, timeout=25)
-        except ProviderError as exc:
-            last = exc
-            continue
-        rows = list(data.get("results") or [])
-        random.shuffle(rows)
-        for row in rows:
-            filetype = str(row.get("filetype") or "").lower()
-            if filetype not in {"mp3", "mp32", "ogg", "oga", "wav", "mpeg"}:
-                continue
-            if row.get("mature"):
-                continue
-            stream = str(row.get("url") or "")
-            if not stream.startswith("https://"):
-                continue
-            item_id = str(row.get("id") or "")
-            if not item_id or f"openverse:{item_id}" in ctx.exclude:
-                continue
-            duration = row.get("duration")
+    for term in terms[:4]:
+        for page in (random.randint(1, 8), 1):
+            url = "https://api.openverse.org/v1/audio/?" + urllib.parse.urlencode(
+                {"q": term, "page": str(page), "page_size": "20", "mature": "false"}
+            )
             try:
-                duration = float(duration) if duration else None
-            except (TypeError, ValueError):
-                duration = None
-            if duration and duration > 10000:
-                duration = duration / 1000.0
-            if duration and (duration < 45 or duration > 20 * 60):
+                data = get_json(url, timeout=25)
+            except ProviderError as exc:
+                last = exc
                 continue
-            license_code = str(row.get("license") or "open")
-            if license_code in {"cc0", "pdm"}:
-                license_name = "Public domain"
-            else:
-                license_name = "Creative Commons " + license_code.upper()
-            creator = row.get("creator")
-            if isinstance(creator, list):
-                creator = ", ".join(str(part) for part in creator if part)
-            return {
-                "id": "openverse:" + item_id,
-                "source": "openverse",
-                "source_label": "Openverse",
-                "title": row.get("title") or "Untitled",
-                "creator": creator or "Openverse artist",
-                "page": row.get("foreign_landing_url") or "https://openverse.org",
-                "stream_url": stream,
-                "license": license_name,
-                "license_url": row.get("license_url") or "https://openverse.org",
-                "duration": duration,
-                "playback": "stream",
-            }
-        last = ProviderError(f"no Openverse tracks for {ctx.label}")
+            rows = list(data.get("results") or [])
+            random.shuffle(rows)
+            for row in rows:
+                filetype = str(row.get("filetype") or "").lower()
+                if filetype not in {"mp3", "mp32", "ogg", "oga", "wav", "mpeg"}:
+                    continue
+                if row.get("mature"):
+                    continue
+                stream = str(row.get("url") or "")
+                if not stream.startswith("https://"):
+                    continue
+                item_id = str(row.get("id") or "")
+                if not item_id or f"openverse:{item_id}" in ctx.exclude:
+                    continue
+                duration = row.get("duration")
+                try:
+                    duration = float(duration) if duration else None
+                except (TypeError, ValueError):
+                    duration = None
+                if duration and duration > 10000:
+                    duration = duration / 1000.0
+                if duration and (duration < 45 or duration > 20 * 60):
+                    continue
+                if ctx.words and not matches_style(ctx, row.get("tags"), row.get("title"), row.get("genres")):
+                    continue
+                license_code = str(row.get("license") or "open")
+                if license_code in {"cc0", "pdm"}:
+                    license_name = "Public domain"
+                else:
+                    license_name = "Creative Commons " + license_code.upper()
+                creator = row.get("creator")
+                if isinstance(creator, list):
+                    creator = ", ".join(str(part) for part in creator if part)
+                return {
+                    "id": "openverse:" + item_id,
+                    "source": "openverse",
+                    "source_label": "Openverse",
+                    "title": row.get("title") or "Untitled",
+                    "creator": creator or "Openverse artist",
+                    "page": row.get("foreign_landing_url") or "https://openverse.org",
+                    "stream_url": stream,
+                    "license": license_name,
+                    "license_url": row.get("license_url") or "https://openverse.org",
+                    "duration": duration,
+                    "playback": "stream",
+                }
+            last = ProviderError(f"no Openverse tracks for {ctx.label}")
     raise last or ProviderError("Openverse had nothing")
 
 
@@ -1410,8 +1447,10 @@ def pick_loc(ctx: Ctx) -> dict:
 
 
 def pick_commons_audio(ctx: Ctx) -> dict:
-    term = ctx.words[0] if ctx.words else "music"
-    searches = [f"filetype:ogg {term}", f"filetype:mp3 {term}", f"filetype:audio {term}"]
+    terms = list(ctx.words) or ["music"]
+    searches = []
+    for term in terms:
+        searches.extend([f"filetype:ogg {term}", f"filetype:mp3 {term}"])
     last = None
     for _ in range(2):
         for search in searches:
@@ -1452,6 +1491,8 @@ def pick_audius(ctx: Ctx) -> dict:
             continue
         duration = track.get("duration") or 0
         if duration and (duration < 45 or duration > 20 * 60):
+            continue
+        if ctx.words and track.get("genre") and not matches_style(ctx, track.get("genre")):
             continue
         track_id = track.get("id")
         if not track_id or f"audius:{track_id}" in ctx.exclude:
@@ -1656,6 +1697,9 @@ def pick_jamendo(ctx: Ctx) -> dict:
     for row in rows:
         stream = row.get("audio") or row.get("audiodownload") or ""
         if not stream:
+            continue
+        info = row.get("musicinfo") or {}
+        if ctx.words and not matches_style(ctx, info.get("tags"), info.get("vartags"), row.get("name")):
             continue
         return {
             "id": "jamendo:" + str(row.get("id")),
