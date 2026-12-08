@@ -200,6 +200,23 @@ html.fs.chrome #dock {
 
 html.fs #stage { cursor: none; }
 html.fs.chrome #stage { cursor: auto; }
+
+html.fs #nowbar {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(110%);
+  transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+html.fs.chrome #nowbar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+html.fs.chrome.chrome-peek #nowbar {
+  pointer-events: none;
+}
 html.fs #loading { display: none; }
 
 #stage-controls {

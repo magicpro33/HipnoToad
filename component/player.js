@@ -769,11 +769,57 @@
   }
 
   document.getElementById("new-pair").addEventListener("click", function () { goNewPair(); });
+  let chromeTimer = 0;
+  let peekTimer = 0;
+  let chromeQuietUntil = 0;
+  let lastTouchAt = 0;
+
+  function fullscreenOn() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function hideChrome() {
+    if (!fullscreenOn()) return;
+    const bar = document.getElementById("nowbar");
+    if (bar && bar.matches(":hover")) {
+      chromeTimer = setTimeout(hideChrome, 3000);
+      return;
+    }
+    document.documentElement.classList.remove("chrome");
+    document.documentElement.classList.remove("chrome-peek");
+    closeMusicMenus();
+  }
+
+  function revealChrome(fromTouch) {
+    if (!fullscreenOn()) return;
+    if (performance.now() < chromeQuietUntil) return;
+    document.documentElement.classList.add("chrome");
+    document.documentElement.classList.toggle("chrome-peek", Boolean(fromTouch));
+    clearTimeout(chromeTimer);
+    clearTimeout(peekTimer);
+    if (fromTouch) {
+      peekTimer = setTimeout(function () {
+        document.documentElement.classList.remove("chrome-peek");
+      }, 450);
+    }
+    chromeTimer = setTimeout(hideChrome, 3000);
+  }
+
   function paintFullscreen() {
     const button = document.getElementById("go-full");
-    if (!button) return;
-    const on = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-    button.textContent = on ? "Exit full screen" : "Full screen";
+    const on = fullscreenOn();
+    if (button) button.textContent = on ? "Exit full screen" : "Full screen";
+    document.documentElement.classList.toggle("fs", on);
+    if (!on) {
+      document.documentElement.classList.remove("chrome");
+      document.documentElement.classList.remove("chrome-peek");
+      clearTimeout(chromeTimer);
+      clearTimeout(peekTimer);
+      return;
+    }
+    chromeQuietUntil = performance.now() + 600;
+    document.documentElement.classList.remove("chrome");
+    document.documentElement.classList.remove("chrome-peek");
   }
 
   document.getElementById("go-full").addEventListener("click", function () {
@@ -790,6 +836,19 @@
   });
   document.addEventListener("fullscreenchange", paintFullscreen);
   document.addEventListener("webkitfullscreenchange", paintFullscreen);
+  document.addEventListener("mousemove", function () {
+    if (performance.now() - lastTouchAt < 800) return;
+    revealChrome(false);
+  });
+  document.addEventListener("touchstart", function (event) {
+    lastTouchAt = performance.now();
+    const onBar = event.target && event.target.closest && event.target.closest("#nowbar");
+    revealChrome(!onBar);
+  }, { passive: true });
+  document.addEventListener("touchmove", function () {
+    lastTouchAt = performance.now();
+    revealChrome(true);
+  }, { passive: true });
 
   function closePick(pick) {
     if (!pick) return;
