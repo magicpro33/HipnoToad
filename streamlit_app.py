@@ -883,6 +883,63 @@ def take_buffered(kind: str, event: dict | None, *, allow_fetch: bool) -> None:
     st.session_state.seq = int(st.session_state.seq or 0) + 1
 
 
+def _adopt_reported(kind: str, reported) -> bool:
+    if not isinstance(reported, dict) or not reported.get("id"):
+        return False
+    slot = "next_video" if kind == "video" else "next_audio"
+    current_key = "video" if kind == "video" else "audio"
+    nxt = st.session_state.get(slot)
+    if nxt and str(nxt.get("id") or "") == str(reported.get("id") or ""):
+        chosen = nxt
+    else:
+        chosen = reported
+    st.session_state[current_key] = chosen
+    if not nxt or str(nxt.get("id") or "") == str(chosen.get("id") or ""):
+        st.session_state[slot] = None
+    remember(chosen)
+    st.session_state["video_error" if kind == "video" else "audio_error"] = ""
+    return True
+
+
+def apply_new_pair(event) -> None:
+    """Swap in a picture and song that are already buffered, then refill."""
+    reported = event.get("item") if isinstance(event, dict) else None
+    if not isinstance(reported, dict):
+        reported = {}
+    got_video = False
+    got_audio = False
+    if st.session_state.picture_mode != "generated":
+        got_video = _adopt_reported("video", reported.get("video"))
+    soundtrack = st.session_state.soundtrack
+    if soundtrack == "playlist":
+        if not st.session_state.get("audio"):
+            playlist_item()
+        got_audio = bool(st.session_state.get("audio"))
+    elif soundtrack in ("none", "movie"):
+        st.session_state.audio = None
+        st.session_state.audio_error = ""
+        got_audio = True
+    elif audio_choice() is not None:
+        got_audio = _adopt_reported("audio", reported.get("audio"))
+    need_video = st.session_state.picture_mode == "generated" or not got_video
+    need_audio = audio_choice() is not None and not got_audio and soundtrack not in ("none", "movie", "playlist")
+    if need_video and need_audio:
+        fetch("both")
+        return
+    if need_video:
+        fetch("video")
+        return
+    if need_audio:
+        fetch("audio")
+        return
+    st.session_state.seq = int(st.session_state.seq or 0) + 1
+    st.session_state.status = ""
+    if st.session_state.picture_mode != "generated":
+        kick_buffer("next_video")
+    if audio_choice() is not None:
+        kick_buffer("next_audio")
+
+
 def handle_player(event) -> None:
     if not isinstance(event, dict):
         return
@@ -896,8 +953,6 @@ def handle_player(event) -> None:
         st.session_state.error_strikes = int(st.session_state.error_strikes or 0) + 1
         if st.session_state.error_strikes > 5:
             st.session_state.status = "Several files failed to play. Try another picture type or music style."
-            st.session_state.seq = int(st.session_state.seq or 0) + 1
-            st.rerun()
     else:
         st.session_state.error_strikes = 0
     if action in ("start", "arm"):
@@ -912,22 +967,23 @@ def handle_player(event) -> None:
     elif action == "drop-video":
         reported = event.get("item") if isinstance(event, dict) else None
         bad_id = str((reported or {}).get("id") or "")
-        if bad_id:
+        if bad_id and int(st.session_state.error_strikes or 0) <= 5:
             remember({"id": bad_id})
             current = st.session_state.get("video") or {}
             nxt = st.session_state.get("next_video") or {}
-            if str(current.get("id") or "") == bad_id:
-                st.session_state.video = None
             if str(nxt.get("id") or "") == bad_id:
                 st.session_state.next_video = None
                 invalidate_slot("next_video")
-            if not st.session_state.get("video"):
-                if st.session_state.get("next_video"):
+            if str(current.get("id") or "") == bad_id:
+                replacement = st.session_state.get("next_video")
+                if replacement:
                     take_buffered("video", None, allow_fetch=True)
                 else:
                     fetch("video")
             else:
                 kick_buffer("next_video")
+    elif action == "new-pair":
+        apply_new_pair(event)
     elif action == "next-video":
         take_buffered("video", event, allow_fetch=True)
     elif action == "refill-video":
@@ -936,8 +992,6 @@ def handle_player(event) -> None:
         take_buffered("audio", event, allow_fetch=True)
     elif action == "refill-audio":
         take_buffered("audio", event, allow_fetch=False)
-    elif action == "new-pair":
-        fetch("both")
     elif action == "music-menu":
         kind = str(event.get("kind") or "")
         value = str(event.get("value") or "")
