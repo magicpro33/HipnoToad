@@ -78,14 +78,23 @@ def app_url() -> str:
 
 def ensure_state() -> None:
     sources = catalog.SOURCES
-    if "video_sources" not in st.session_state:
-        st.session_state.video_sources = [
-            row["id"] for row in sources if row["kind"] == "video" and row["default_on"]
-        ]
-    if "audio_sources" not in st.session_state:
-        st.session_state.audio_sources = [
-            row["id"] for row in sources if row["kind"] == "audio" and row["default_on"]
-        ]
+    generation = int(st.session_state.get("catalog_generation") or 0)
+    if (
+        "video_sources" not in st.session_state
+        or "audio_sources" not in st.session_state
+        or generation < catalog.VIDEO_CATALOG
+    ):
+        videos = list(st.session_state.get("video_sources") or [])
+        audios = list(st.session_state.get("audio_sources") or [])
+        for row in sources:
+            if not row.get("default_on"):
+                continue
+            bucket = videos if row["kind"] == "video" else audios
+            if row["id"] not in bucket:
+                bucket.append(row["id"])
+        st.session_state.video_sources = videos
+        st.session_state.audio_sources = audios
+        st.session_state.catalog_generation = catalog.VIDEO_CATALOG
     defaults = {
         "genre": "electronic",
         "custom": "",
@@ -870,7 +879,11 @@ def main() -> None:
                 format_func=lambda item: source_label.get(item, item),
                 key="audio_sources",
             )
-            st.caption("Pexels, Pixabay, and Jamendo stay quiet until a free key is saved. Amazon Music has no playback API for outside apps.")
+            st.caption(
+                "Early pictures, Openverse, the Free Music Archive, and SomaFM play with no account. "
+                "Pexels, Pixabay, and Jamendo stay quiet until a free key is saved. "
+                "Amazon Music has no playback API for outside apps."
+            )
 
         with st.expander("Accounts"):
             cfg = catalog.load_config()

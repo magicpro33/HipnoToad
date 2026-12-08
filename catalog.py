@@ -144,14 +144,14 @@ EARLY_GENRES = {"anything", "jazz", "blues", "classical", "folk", "country", "po
 PICTURES = [
     ("folder", "My movies", "Muted MP4 and MKV files from a folder on this computer."),
     ("mix", "Mixed reel", "Any picture source you have turned on."),
-    ("shorts", "Shorts & clips", "Prelinger films, Commons clips, newsreels, early films, and stock if you added a key."),
-    ("movies", "Open movies", "Openly licensed films, government films, and Archive films from 1912–1965."),
+    ("shorts", "Shorts & clips", "Prelinger films, silent pictures, Commons clips, newsreels, and stock if you added a key."),
+    ("movies", "Open movies", "Openly licensed films, government films, silent pictures, and Archive films from 1912–1965."),
     ("space", "Space & earth", "NASA public-domain footage."),
     ("generated", "Generated visuals", "A picture drawn in the player. It follows the music and is not an overlay."),
 ]
 
-# Bump this when new free picture sources should turn on for an existing setup.
-VIDEO_CATALOG = 2
+# Bump this when new free sources should turn on for an existing setup.
+VIDEO_CATALOG = 3
 
 SOURCES = [
     {
@@ -227,6 +227,15 @@ SOURCES = [
         "selectable": True,
     },
     {
+        "id": "early_films",
+        "kind": "video",
+        "tier": "free",
+        "label": "Early pictures",
+        "blurb": "Silent films and cartoons published by 1930. In the US those published works are in the public domain. No account.",
+        "default_on": True,
+        "selectable": True,
+    },
+    {
         "id": "pexels",
         "kind": "video",
         "tier": "free",
@@ -292,6 +301,33 @@ SOURCES = [
         "selectable": True,
     },
     {
+        "id": "openverse",
+        "kind": "audio",
+        "tier": "free",
+        "label": "Openverse",
+        "blurb": "Creative Commons and public-domain tracks from Openverse, including Jamendo. No account.",
+        "default_on": True,
+        "selectable": True,
+    },
+    {
+        "id": "fma",
+        "kind": "audio",
+        "tier": "free",
+        "label": "Free Music Archive",
+        "blurb": "Creative Commons songs from the Free Music Archive mirror. No account.",
+        "default_on": True,
+        "selectable": True,
+    },
+    {
+        "id": "somafm",
+        "kind": "audio",
+        "tier": "free",
+        "label": "SomaFM",
+        "blurb": "Free genre stations from SomaFM. A station keeps playing until the next song. No account.",
+        "default_on": True,
+        "selectable": True,
+    },
+    {
         "id": "jamendo",
         "kind": "audio",
         "tier": "free",
@@ -325,8 +361,8 @@ SOURCES = [
 PICTURE_POOLS = {
     "folder": [],
     "mix": None,
-    "shorts": ["prelinger", "commons_video", "newsreels", "loc", "pexels", "pixabay"],
-    "movies": ["ia_open", "ia_licensed", "fedflix"],
+    "shorts": ["prelinger", "commons_video", "newsreels", "loc", "early_films", "pexels", "pixabay"],
+    "movies": ["ia_open", "ia_licensed", "fedflix", "early_films"],
     "space": ["nasa"],
     "generated": [],
 }
@@ -353,6 +389,34 @@ LICENSED_YEARS = [
 ]
 NETLABEL_Q = "mediatype:audio AND collection:netlabels AND format:MP3"
 SEVENTY_EIGHT_Q = "mediatype:audio AND collection:georgeblood AND format:MP3"
+EARLY_FILM_Q = (
+    'mediatype:movies AND format:"h.264" AND year:[1890 TO 1930] '
+    "AND collection:(animationandcartoons OR vintage_cartoons OR silent_films) "
+    'AND NOT title:(VHS OR DVD OR radio OR podcast OR sermon OR livestream)'
+)
+FMA_Q = (
+    "mediatype:audio AND collection:freemusicarchive AND format:MP3 "
+    'AND NOT title:(podcast OR radio OR WFMU OR livestream OR sermon OR "live on" OR hearing)'
+)
+SOMA_HINTS = {
+    "ambient": ("ambient", "drone", "space", "chill"),
+    "electronic": ("electronic", "house", "techno", "ambient", "downtempo", "beat"),
+    "experimental": ("experimental", "ambient", "drone"),
+    "jazz": ("jazz", "lounge", "sonic"),
+    "rock": ("rock", "metal", "indie", "alt"),
+    "metal": ("metal",),
+    "pop": ("pop", "indie"),
+    "hiphop": ("hip", "hop", "beat", "urban"),
+    "soundtrack": ("cinematic", "ambient", "space"),
+    "world": ("world", "global", "folk"),
+    "funk": ("funk", "soul", "groove"),
+    "reggae": ("reggae", "dub"),
+    "folk": ("folk", "acoustic"),
+    "blues": ("blues", "lounge"),
+    "country": ("americana", "folk", "country"),
+    "latin": ("latin", "world"),
+    "classical": ("classical", "symphony", "ambient"),
+}
 
 NASA_TOPICS = [
     "earth", "moon", "mars", "launch", "astronaut", "sun", "nebula",
@@ -838,6 +902,169 @@ def pick_netlabels(ctx: Ctx) -> dict:
 
 def pick_78(ctx: Ctx) -> dict:
     return pick_ia_audio(ctx, SEVENTY_EIGHT_Q, "ia_78", "Early records (78s)", "Public domain (Great 78 Project)")
+
+
+def pick_fma(ctx: Ctx) -> dict:
+    return pick_ia_audio(ctx, FMA_Q, "fma", "Free Music Archive", "Creative Commons (Free Music Archive)")
+
+
+def pick_early_films(ctx: Ctx) -> dict:
+    docs = ia_docs(EARLY_FILM_Q, ["identifier", "title", "year"], rows=8)
+    return first_good(
+        docs,
+        lambda doc: resolve_ia(
+            doc,
+            "video",
+            "early_films",
+            "Early pictures",
+            "Public domain (published by 1930)",
+            ctx,
+        ),
+    )
+
+
+_soma_cache: dict = {"at": 0.0, "channels": []}
+
+
+def soma_channels() -> list[dict]:
+    now = time.time()
+    if _soma_cache["channels"] and now - _soma_cache["at"] < 1800:
+        return list(_soma_cache["channels"])
+    data = get_json("https://somafm.com/channels.json", timeout=20)
+    channels = [
+        row for row in (data.get("channels") or [])
+        if row.get("id") and row.get("playlists")
+    ]
+    if not channels:
+        raise ProviderError("SomaFM listed no stations")
+    _soma_cache["at"] = now
+    _soma_cache["channels"] = channels
+    return list(channels)
+
+
+def pls_stream(url: str) -> str:
+    raw = get_bytes(url, timeout=20).decode("utf-8", "replace")
+    found = []
+    for line in raw.splitlines():
+        if line.lower().startswith("file") and "=" in line:
+            stream = line.split("=", 1)[1].strip()
+            if stream.startswith("https://") or stream.startswith("http://"):
+                found.append(stream.replace("http://", "https://", 1))
+    if not found:
+        raise ProviderError("SomaFM playlist had no stream")
+    return found[0]
+
+
+def pick_somafm(ctx: Ctx) -> dict:
+    channels = soma_channels()
+    matched = []
+    for channel in channels:
+        blob = " ".join(
+            str(channel.get(key) or "") for key in ("genre", "title", "description")
+        ).lower()
+        if ctx.custom:
+            if ctx.custom.lower() in blob:
+                matched.append(channel)
+            continue
+        hints = SOMA_HINTS.get(ctx.genre) or ()
+        if not hints or any(hint in blob for hint in hints):
+            matched.append(channel)
+    if ctx.custom and not matched:
+        raise ProviderError(f"no SomaFM station for {ctx.label}")
+    pool = matched or channels
+    random.shuffle(pool)
+    last = None
+    for channel in pool[:6]:
+        station = str(channel.get("id") or "")
+        if f"somafm:{station}" in ctx.exclude:
+            continue
+        playlists = [
+            row for row in (channel.get("playlists") or [])
+            if str(row.get("format") or "").lower() == "mp3" and row.get("url")
+        ]
+        if not playlists:
+            continue
+        try:
+            stream = pls_stream(str(playlists[0]["url"]))
+        except ProviderError as exc:
+            last = exc
+            continue
+        return {
+            "id": "somafm:" + station,
+            "source": "somafm",
+            "source_label": "SomaFM",
+            "title": channel.get("title") or station,
+            "creator": "SomaFM",
+            "page": "https://somafm.com/" + urllib.parse.quote(station) + "/",
+            "stream_url": stream,
+            "license": "Free stream (SomaFM)",
+            "license_url": "https://somafm.com/",
+            "duration": None,
+            "playback": "stream",
+        }
+    raise last or ProviderError(f"no SomaFM station for {ctx.label}")
+
+
+def pick_openverse(ctx: Ctx) -> dict:
+    term = ctx.words[0] if ctx.words else random.choice(
+        ["instrumental", "ambient", "jazz", "electronic", "classical", "folk", "rock", "piano"]
+    )
+    last = None
+    for page in (random.randint(1, 10), 1):
+        url = "https://api.openverse.org/v1/audio/?" + urllib.parse.urlencode(
+            {"q": term, "page": str(page), "page_size": "20", "mature": "false"}
+        )
+        try:
+            data = get_json(url, timeout=25)
+        except ProviderError as exc:
+            last = exc
+            continue
+        rows = list(data.get("results") or [])
+        random.shuffle(rows)
+        for row in rows:
+            filetype = str(row.get("filetype") or "").lower()
+            if filetype not in {"mp3", "mp32", "ogg", "oga", "wav", "mpeg"}:
+                continue
+            if row.get("mature"):
+                continue
+            stream = str(row.get("url") or "")
+            if not stream.startswith("https://"):
+                continue
+            item_id = str(row.get("id") or "")
+            if not item_id or f"openverse:{item_id}" in ctx.exclude:
+                continue
+            duration = row.get("duration")
+            try:
+                duration = float(duration) if duration else None
+            except (TypeError, ValueError):
+                duration = None
+            if duration and duration > 10000:
+                duration = duration / 1000.0
+            if duration and (duration < 45 or duration > 20 * 60):
+                continue
+            license_code = str(row.get("license") or "open")
+            if license_code in {"cc0", "pdm"}:
+                license_name = "Public domain"
+            else:
+                license_name = "Creative Commons " + license_code.upper()
+            creator = row.get("creator")
+            if isinstance(creator, list):
+                creator = ", ".join(str(part) for part in creator if part)
+            return {
+                "id": "openverse:" + item_id,
+                "source": "openverse",
+                "source_label": "Openverse",
+                "title": row.get("title") or "Untitled",
+                "creator": creator or "Openverse artist",
+                "page": row.get("foreign_landing_url") or "https://openverse.org",
+                "stream_url": stream,
+                "license": license_name,
+                "license_url": row.get("license_url") or "https://openverse.org",
+                "duration": duration,
+                "playback": "stream",
+            }
+        last = ProviderError(f"no Openverse tracks for {ctx.label}")
+    raise last or ProviderError("Openverse had nothing")
 
 
 def pick_nasa(ctx: Ctx) -> dict:
@@ -1566,6 +1793,7 @@ PICKERS = {
     "loc": pick_loc,
     "nasa": pick_nasa,
     "commons_video": pick_commons_video,
+    "early_films": pick_early_films,
     "pexels": pick_pexels,
     "pixabay": pick_pixabay,
     "netlabels": pick_netlabels,
@@ -1573,6 +1801,9 @@ PICKERS = {
     "audius": pick_audius,
     "ccmixter": pick_ccmixter,
     "commons_audio": pick_commons_audio,
+    "openverse": pick_openverse,
+    "fma": pick_fma,
+    "somafm": pick_somafm,
     "jamendo": pick_jamendo,
     "spotify": pick_spotify,
     "amazon": pick_amazon,
