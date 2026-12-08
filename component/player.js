@@ -149,14 +149,10 @@
   }
 
   function hasFrame(el) {
-    return Boolean(
-      el
-      && el.style.visibility !== "hidden"
-      && el.getAttribute("src")
-      && !el.error
-      && el.readyState >= 2
-      && el.videoWidth > 0
-    );
+    if (!el || el.style.visibility === "hidden" || el.error) return false;
+    if (!(el.currentSrc || el.getAttribute("src"))) return false;
+    if (el.videoWidth <= 0) return false;
+    return el.readyState >= 2 || !el.paused || el.currentTime > 0;
   }
 
   function paintPoster() {
@@ -642,6 +638,7 @@
         try { el.currentTime = start; } catch (error) { end = start + clip; }
       }
       el.dataset.clipEnd = String(end);
+      if (el === front) paintPoster();
     });
     el.addEventListener("timeupdate", function () {
       if (el !== front) return;
@@ -651,6 +648,12 @@
       el.dataset.clipEnd = "Infinity";
       if (args.autoVideo && !held) goNextVideo("ended");
       else el.pause();
+    });
+    el.addEventListener("loadeddata", function () {
+      if (el === front) paintPoster();
+    });
+    el.addEventListener("playing", function () {
+      if (el === front) paintPoster();
     });
     el.addEventListener("canplay", function () {
       if (el === back && stagingId && String(el.dataset.id) === stagingId && !el.error && el.videoWidth > 0) {
@@ -962,6 +965,7 @@
     if (!held && args.autoAudio && mode === "free" && music.getAttribute("src") && music.ended) {
       goNextAudio("ended");
     }
+    if ((poster && !poster.hidden) || front.classList.contains("nofeed")) paintPoster();
     if (window.Visuals && !held) {
       if (music.getAttribute("src") && !music.paused && !music.ended) {
         Visuals.notePlayback({ position: music.currentTime * 1000, paused: false, spotify: false });
