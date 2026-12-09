@@ -76,6 +76,12 @@ button:disabled { opacity: 0.45; cursor: default; }
   opacity: 0;
 }
 
+#stage video.hold {
+  opacity: 1 !important;
+  z-index: 3 !important;
+  visibility: visible !important;
+}
+
 #trip-screen {
   position: absolute;
   inset: 0;

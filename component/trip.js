@@ -72,11 +72,19 @@
     return node("trip-screen");
   }
 
+  function phoneScreen() {
+    const coarse = window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    return Boolean(coarse || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ""));
+  }
+
   function visible() {
+    const held = videos().find(function (video) { return video.classList.contains("hold"); });
+    if (held) return held;
     return videos().find(function (video) {
       return video.style.visibility !== "hidden"
         && !video.classList.contains("back")
-        && !video.classList.contains("nofeed");
+        && !video.classList.contains("nofeed")
+        && !video.classList.contains("pending-pic");
     }) || null;
   }
 
@@ -164,12 +172,22 @@
   function paint() {
     const style = mode === "off" ? { filter: "", transform: "" } : look(phase);
     const generated = node("generated");
+    if (phoneScreen()) {
+      // A filter or a copied frame on the video element itself blanks the picture on phones.
+      stopMirror();
+      videos().forEach(clear);
+      if (generated && !generated.hidden && mode !== "off") {
+        generated.style.filter = style.filter;
+        generated.style.transform = style.transform;
+      } else if (generated) clear(generated);
+      return;
+    }
     const show = visible();
     const useMirror = Boolean(show && mode !== "off" && !posterUp() && isWebm(show) && show.dataset.mirrorFail !== "1");
     if (useMirror) startMirror(show, style);
     else stopMirror();
     for (const video of videos()) {
-      const hidden = video.classList.contains("back") || video.classList.contains("nofeed") || video.style.visibility === "hidden";
+      const hidden = video.classList.contains("back") || video.classList.contains("nofeed") || video.classList.contains("pending-pic") || video.style.visibility === "hidden";
       if (useMirror || mode === "off" || hidden || isWebm(video)) clear(video);
       else {
         video.style.filter = style.filter;

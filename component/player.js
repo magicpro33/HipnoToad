@@ -61,6 +61,7 @@
   let playedAudioAhead = false;
   let leftVideoId = "";
   let leftAudioId = "";
+  let revealToken = 0;
   let stagingId = "";
   let stageFails = 0;
   const failedVideo = {};
@@ -193,31 +194,108 @@
     musicNext.muted = true;
   }
 
+  function frameShown(el) {
+    return Boolean(el && el.videoWidth > 0 && !el.error && (el.readyState >= 3 || el.currentTime > 0.2));
+  }
+
   function promoteVideo(item, fromServer) {
     stagingId = "";
+    const outgoing = front;
+    const incoming = back;
+    revealToken += 1;
+    const token = revealToken;
     if (!fromServer) leftVideoId = String(videoId || "");
-    back.classList.remove("back");
-    front.classList.add("back");
-    const previous = front;
-    front = back;
-    back = previous;
+    front = incoming;
+    back = outgoing;
     videoId = item.id;
-    front.dataset.id = String(item.id);
     playedAhead = !fromServer;
-    release(back);
-    back.classList.add("back");
-    front.classList.remove("back");
-    front.style.visibility = "visible";
-    const shown = (front.currentSrc || front.getAttribute("src") || "").split("?")[0].toLowerCase();
-    if (shown.endsWith(".webm")) {
-      front.style.filter = "";
-      front.style.transform = "";
+    incoming.dataset.id = String(item.id);
+    incoming.classList.remove("back", "nofeed", "trip-mirror", "hold");
+    incoming.classList.add("pending-pic");
+    incoming.style.visibility = "visible";
+    incoming.style.filter = "";
+    incoming.style.transform = "";
+    incoming.style.zIndex = "1";
+    const keepOld = Boolean(
+      outgoing && outgoing !== incoming && outgoing.getAttribute("src") && !outgoing.error && outgoing.videoWidth > 0
+    );
+    if (keepOld) {
+      outgoing.classList.remove("back", "nofeed", "trip-mirror");
+      outgoing.classList.add("hold");
+      outgoing.style.visibility = "visible";
+      outgoing.style.zIndex = "3";
+    } else if (outgoing && outgoing !== incoming) {
+      outgoing.classList.remove("hold");
+      outgoing.classList.add("back");
+      release(outgoing);
     }
     applyVolumes();
-    if (unlocked && !held) playEl(front);
-    else front.pause();
+    if (unlocked && !held) playEl(incoming);
+    else incoming.pause();
     line(pictureLine, "Picture", item);
     paintPoster();
+    if (!keepOld) {
+      incoming.classList.remove("pending-pic");
+      return;
+    }
+    let settled = false;
+    const stopWait = function () {
+      incoming.removeEventListener("timeupdate", onTime);
+      incoming.removeEventListener("error", onError);
+    };
+    const succeed = function () {
+      if (settled || token !== revealToken) return;
+      settled = true;
+      stopWait();
+      incoming.classList.remove("pending-pic");
+      outgoing.classList.remove("hold");
+      outgoing.style.zIndex = "";
+      outgoing.classList.add("back");
+      if (outgoing !== front) release(outgoing);
+      paintPoster();
+    };
+    const fail = function () {
+      if (settled || token !== revealToken) return;
+      settled = true;
+      stopWait();
+      failedVideo[String(item.id)] = true;
+      incoming.classList.remove("pending-pic");
+      incoming.classList.add("back");
+      incoming.style.zIndex = "";
+      outgoing.classList.remove("hold");
+      outgoing.style.zIndex = "";
+      outgoing.classList.remove("back");
+      front = outgoing;
+      back = incoming;
+      videoId = outgoing.dataset.id || videoId;
+      playedAhead = false;
+      release(incoming);
+      applyVolumes();
+      if (unlocked && !held && outgoing.getAttribute("src")) playEl(outgoing);
+      paintPoster();
+      Streamlit.setComponentValue({
+        action: "drop-video",
+        reason: "error",
+        item: { id: String(item.id) },
+        tick: Date.now(),
+      });
+    };
+    const onTime = function () { if (frameShown(incoming)) succeed(); };
+    const onError = function () { fail(); };
+    incoming.addEventListener("timeupdate", onTime);
+    incoming.addEventListener("error", onError);
+    if (incoming.requestVideoFrameCallback) {
+      try {
+        incoming.requestVideoFrameCallback(function () {
+          if (incoming.videoWidth > 0 && !incoming.error) succeed();
+        });
+      } catch (error) { /* this browser has no frame callback */ }
+    }
+    const limit = incoming.readyState >= 2 && incoming.videoWidth > 0 ? 2500 : 7000;
+    setTimeout(function () {
+      if (frameShown(incoming)) succeed();
+      else fail();
+    }, limit);
   }
 
   function loadFront(video) {
@@ -227,11 +305,12 @@
     stamp(front);
     front.dataset.id = String(video.id);
     front.dataset.clipEnd = "Infinity";
-    front.classList.remove("back");
+    front.classList.remove("back", "nofeed", "trip-mirror", "pending-pic", "hold");
     back.classList.add("back");
     front.style.visibility = "visible";
     front.style.filter = "";
     front.style.transform = "";
+    front.style.zIndex = "";
     front.src = video.stream_url;
     paintPoster();
     if (unlocked && !held) playEl(front);
