@@ -64,23 +64,123 @@
   }
 
   function isWebm(video) {
-    const src = (video.currentSrc || video.getAttribute("src") || "").split("?")[0].toLowerCase();
+    const src = (video.currentSrc || video.getAttribute("src") || "").split("#")[0].split("?")[0].toLowerCase();
     return src.endsWith(".webm");
+  }
+
+  function screen() {
+    return node("trip-screen");
+  }
+
+  function visible() {
+    return videos().find(function (video) {
+      return video.style.visibility !== "hidden"
+        && !video.classList.contains("back")
+        && !video.classList.contains("nofeed");
+    }) || null;
+  }
+
+  let raf = 0;
+  let mirrorVideo = null;
+
+  function stopMirror() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    mirrorVideo = null;
+    const canvas = screen();
+    if (canvas) {
+      canvas.hidden = true;
+      canvas.style.filter = "";
+      canvas.style.transform = "";
+    }
+    videos().forEach(function (video) { video.classList.remove("trip-mirror"); });
+  }
+
+  function blit() {
+    const canvas = screen();
+    const video = mirrorVideo;
+    if (!canvas || canvas.hidden || !video || video.readyState < 2 || video.videoWidth < 1) return;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (w < 2 || h < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const bw = Math.round(w * dpr);
+    const bh = Math.round(h * dpr);
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, w, h);
+    const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
+    const dw = video.videoWidth * scale;
+    const dh = video.videoHeight * scale;
+    try {
+      ctx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    } catch (error) {
+      video.dataset.mirrorFail = "1";
+      stopMirror();
+    }
+  }
+
+  function posterUp() {
+    const poster = node("poster");
+    return Boolean(poster && !poster.hidden);
+  }
+
+  function loop() {
+    const show = visible();
+    if (mode === "off" || posterUp() || !show || !isWebm(show) || show.dataset.mirrorFail === "1") {
+      stopMirror();
+      return;
+    }
+    mirrorVideo = show;
+    show.classList.add("trip-mirror");
+    show.style.filter = "";
+    show.style.transform = "";
+    blit();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function startMirror(video, style) {
+    const canvas = screen();
+    if (!canvas || video.dataset.mirrorFail === "1") return;
+    videos().forEach(function (item) {
+      if (item !== video) item.classList.remove("trip-mirror");
+    });
+    video.classList.add("trip-mirror");
+    video.style.filter = "";
+    video.style.transform = "";
+    canvas.hidden = false;
+    canvas.style.filter = style.filter;
+    canvas.style.transform = style.transform;
+    mirrorVideo = video;
+    if (!raf) raf = requestAnimationFrame(loop);
   }
 
   function paint() {
     const style = mode === "off" ? { filter: "", transform: "" } : look(phase);
     const generated = node("generated");
-    const targets = videos();
-    if (generated) targets.push(generated);
-    for (const video of targets) {
-      const hiddenGenerated = video === generated && generated.hidden;
-      if (mode === "off" || hiddenGenerated || isWebm(video) || (video.classList && video.classList.contains("back"))) {
-        clear(video);
-        continue;
+    const show = visible();
+    const useMirror = Boolean(show && mode !== "off" && !posterUp() && isWebm(show) && show.dataset.mirrorFail !== "1");
+    if (useMirror) startMirror(show, style);
+    else stopMirror();
+    for (const video of videos()) {
+      const hidden = video.classList.contains("back") || video.classList.contains("nofeed") || video.style.visibility === "hidden";
+      if (useMirror || mode === "off" || hidden || isWebm(video)) clear(video);
+      else {
+        video.style.filter = style.filter;
+        video.style.transform = style.transform;
       }
-      video.style.filter = style.filter;
-      video.style.transform = style.transform;
+    }
+    if (!generated) return;
+    if (mode === "off" || generated.hidden) clear(generated);
+    else {
+      generated.style.filter = style.filter;
+      generated.style.transform = style.transform;
     }
   }
 
