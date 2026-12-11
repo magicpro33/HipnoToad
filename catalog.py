@@ -56,6 +56,10 @@ SPOTIFY_SCOPES = (
 
 GENRES = [
     ("anything", "Anything"),
+    ("70s", "70s"),
+    ("80s", "80s"),
+    ("90s", "90s"),
+    ("2000s", "2000s"),
     ("ambient", "Ambient"),
     ("blues", "Blues"),
     ("classical", "Classical"),
@@ -75,8 +79,21 @@ GENRES = [
     ("world", "World"),
 ]
 
+# Release years for the decade choices. A track can also match by name,
+# such as "80s" or "synthpop", when the catalog has no year.
+DECADES = {
+    "70s": (1970, 1979),
+    "80s": (1980, 1989),
+    "90s": (1990, 1999),
+    "2000s": (2000, 2009),
+}
+
 TERMS = {
     "anything": [],
+    "70s": ["70s", "1970s", "seventies", "disco"],
+    "80s": ["80s", "1980s", "eighties", "synthpop", "synth-pop", "new wave"],
+    "90s": ["90s", "1990s", "nineties", "grunge", "trip-hop", "trip hop"],
+    "2000s": ["2000s", "noughties", "y2k"],
     "ambient": ["ambient", "drone"],
     "blues": ["blues"],
     "classical": ["classical"],
@@ -118,6 +135,10 @@ AUDIUS_GENRE = {
 
 CC_TAGS = {
     "anything": ["instrumental", "acoustic", "electronic", "jazz", "ambient", "rock", "folk", "hip_hop"],
+    "70s": ["70s", "disco", "seventies"],
+    "80s": ["80s", "synthpop", "new_wave", "eighties"],
+    "90s": ["90s", "grunge", "trip_hop", "nineties"],
+    "2000s": ["2000s", "y2k"],
     "ambient": ["ambient"],
     "blues": ["blues"],
     "classical": ["classical"],
@@ -416,6 +437,10 @@ SOMA_HINTS = {
     "country": ("americana", "folk", "country"),
     "latin": ("latin", "world"),
     "classical": ("classical", "symphony", "ambient"),
+    "70s": ("70s", "1970", "seventies"),
+    "80s": ("80s", "1980", "eighties"),
+    "90s": ("90s", "1990", "nineties"),
+    "2000s": ("2000s", "noughties"),
 }
 
 NASA_TOPICS = [
@@ -789,7 +814,11 @@ def resolve_ia(doc: dict, kind: str, source_id: str, source_label: str, license_
     title = as_str(md.get("title")) or title or identifier
     if BAD_TITLE.search(title) or (kind == "video" and JUNK_TITLE.search(title)):
         raise ProviderError("skipped a talk or a junk upload")
-    if kind == "audio" and not matches_style(ctx, md.get("subject"), md.get("genre"), title):
+    if kind == "audio" and ctx.decade:
+        year = year_value(md.get("year") or md.get("date") or doc.get("year"))
+        if not fits_decade(ctx, year, md.get("subject"), md.get("genre"), title):
+            raise ProviderError("skipped a track outside this decade")
+    elif kind == "audio" and not matches_style(ctx, md.get("subject"), md.get("genre"), title):
         raise ProviderError("skipped a track outside this style")
     chosen = choose_video_file(meta.get("files") or []) if kind == "video" else choose_audio_file(meta.get("files") or [])
     if not chosen:
@@ -845,6 +874,32 @@ def _style_chunks(value, found: list[str]) -> None:
         found.append(str(value))
 
 
+def year_value(value) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        year = int(value)
+        return year if 1880 <= year <= 2035 else None
+    if isinstance(value, (list, tuple)):
+        for part in value:
+            found = year_value(part)
+            if found:
+                return found
+        return None
+    years = [int(year) for year in re.findall(r"\b(18\d{2}|19\d{2}|20\d{2})\b", str(value))]
+    return years[0] if years else None
+
+
+def fits_decade(ctx: "Ctx", year: int | None, *parts) -> bool:
+    """A decade choice keeps a track from those years, or one named for that decade."""
+    if not ctx.decade:
+        return True
+    if matches_style(ctx, *parts):
+        return True
+    start, end = ctx.decade
+    return year is not None and start <= year <= end
+
+
 def matches_style(ctx: "Ctx", *parts) -> bool:
     """A chosen style has to appear as its own word in the track's tags or title."""
     if not ctx.words:
@@ -866,6 +921,7 @@ class Ctx:
         self.custom = custom
         self.exclude = exclude
         self.words = words_for(self.genre, custom)
+        self.decade = None if custom else DECADES.get(self.genre)
 
     @property
     def label(self) -> str:
@@ -916,13 +972,23 @@ def pick_newsreels(ctx: Ctx) -> dict:
 
 
 def pick_ia_audio(ctx: Ctx, base_query: str, source_id: str, source_label: str, license_fallback: str) -> dict:
-    query = base_query
-    clause = subject_clause(ctx.words)
-    if clause:
-        query = f"{base_query} AND {clause}"
-    docs = ia_docs(query, ["identifier", "title", "creator"], rows=6)
-    if not docs and clause:
-        raise ProviderError(f"no {ctx.label} tracks")
+    fields = ["identifier", "title", "creator", "year"]
+    if ctx.decade:
+        start, end = ctx.decade
+        docs = ia_docs(f"{base_query} AND year:[{start} TO {end}]", fields, rows=8)
+        if not docs:
+            clause = subject_clause(ctx.words)
+            docs = ia_docs(f"{base_query} AND {clause}", fields, rows=8) if clause else []
+        if not docs:
+            raise ProviderError(f"no {ctx.label} tracks")
+    else:
+        query = base_query
+        clause = subject_clause(ctx.words)
+        if clause:
+            query = f"{base_query} AND {clause}"
+        docs = ia_docs(query, fields, rows=6)
+        if not docs and clause:
+            raise ProviderError(f"no {ctx.label} tracks")
     return first_good(
         docs,
         lambda doc: resolve_ia(doc, "audio", source_id, source_label, license_fallback, ctx),
@@ -1077,7 +1143,10 @@ def pick_openverse(ctx: Ctx) -> dict:
                     duration = duration / 1000.0
                 if duration and (duration < 45 or duration > 20 * 60):
                     continue
-                if ctx.words and not matches_style(ctx, row.get("tags"), row.get("title"), row.get("genres")):
+                if ctx.decade:
+                    if not fits_decade(ctx, None, row.get("tags"), row.get("title"), row.get("genres")):
+                        continue
+                elif ctx.words and not matches_style(ctx, row.get("tags"), row.get("title"), row.get("genres")):
                     continue
                 license_code = str(row.get("license") or "open")
                 if license_code in {"cc0", "pdm"}:
@@ -1478,6 +1547,9 @@ def pick_audius(ctx: Ctx) -> dict:
     elif ctx.genre == "anything":
         genre = random.choice(list(AUDIUS_GENRE.values()))
         path = "/v1/tracks/search?" + urllib.parse.urlencode({"genre": genre, "app_name": "randomreel", "limit": "20"})
+    elif ctx.decade:
+        term = random.choice(ctx.words[:4])
+        path = "/v1/tracks/search?" + urllib.parse.urlencode({"query": term, "app_name": "randomreel", "limit": "20"})
     else:
         genre = AUDIUS_GENRE.get(ctx.genre)
         if not genre:
@@ -1492,7 +1564,17 @@ def pick_audius(ctx: Ctx) -> dict:
         duration = track.get("duration") or 0
         if duration and (duration < 45 or duration > 20 * 60):
             continue
-        if ctx.words and track.get("genre") and not matches_style(ctx, track.get("genre")):
+        if ctx.decade:
+            if not fits_decade(
+                ctx,
+                year_value(track.get("release_date")),
+                track.get("genre"),
+                track.get("title"),
+                track.get("mood"),
+                track.get("tags"),
+            ):
+                continue
+        elif ctx.words and track.get("genre") and not matches_style(ctx, track.get("genre")):
             continue
         track_id = track.get("id")
         if not track_id or f"audius:{track_id}" in ctx.exclude:
@@ -1699,7 +1781,10 @@ def pick_jamendo(ctx: Ctx) -> dict:
         if not stream:
             continue
         info = row.get("musicinfo") or {}
-        if ctx.words and not matches_style(ctx, info.get("tags"), info.get("vartags"), row.get("name")):
+        if ctx.decade:
+            if not fits_decade(ctx, year_value(row.get("releasedate")), info.get("tags"), info.get("vartags"), row.get("name")):
+                continue
+        elif ctx.words and not matches_style(ctx, info.get("tags"), info.get("vartags"), row.get("name")):
             continue
         return {
             "id": "jamendo:" + str(row.get("id")),
@@ -1833,6 +1918,9 @@ def pick_spotify(ctx: Ctx) -> dict:
         query = ctx.custom
     elif ctx.genre == "anything":
         query = random.choice(["genre:jazz", "genre:rock", "genre:classical", "genre:ambient", "genre:soul", "genre:electronic"])
+    elif ctx.decade:
+        start, end = ctx.decade
+        query = f"year:{start}-{end}"
     else:
         spotify_genre = {
             "funk": "soul",
