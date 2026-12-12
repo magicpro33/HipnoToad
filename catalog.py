@@ -388,22 +388,39 @@ PICTURE_POOLS = {
     "generated": [],
 }
 
-PRELINGER_Q = 'mediatype:movies AND collection:prelinger AND format:"h.264"'
+MEDICAL = re.compile(
+    r"\b(surger(?:y|ies|ical)|surgeons?|operating room|operating theatre|"
+    r"medical|medicine|hospitals?|clinical|clinics?|"
+    r"anatom(?:y|ical)|autopsy|dissect(?:ion|ing)|"
+    r"radiolog(?:y|ical)|emergency department|"
+    r"appendectom\w*|amputat\w*|obstetric\w*|childbirth|"
+    r"cadavers?|patholog\w*|first aid|blood transfusion|"
+    r"dent(?:al|ist|istry)|venereal|syphilis)\b",
+    re.I,
+)
+MEDICAL_Q = (
+    "AND NOT (title:(surgery OR surgical OR surgeon OR medical OR medicine OR hospital "
+    "OR anatomy OR autopsy OR clinical OR radiology OR amputation OR obstetric OR cadaver OR dental) "
+    "OR subject:(surgery OR surgical OR medical OR medicine OR hospital OR anatomy OR autopsy))"
+)
+PRELINGER_Q = 'mediatype:movies AND collection:prelinger AND format:"h.264" ' + MEDICAL_Q
 LICENSE_Q = (
     '(licenseurl:*creativecommons.org* OR licenseurl:*publicdomain* OR licenseurl:*public-domain*)'
 )
 OPEN_Q = (
     'mediatype:movies AND format:"h.264" AND downloads:[15 TO *] AND year:[1912 TO 1965] '
     f"AND {LICENSE_Q} "
-    'AND NOT title:(VHS OR DVD OR "blu-ray" OR radio OR podcast OR hearing OR sermon OR Nielsen OR Season OR livestream)'
+    'AND NOT title:(VHS OR DVD OR "blu-ray" OR radio OR podcast OR hearing OR sermon OR Nielsen OR Season OR livestream) '
+    + MEDICAL_Q
 )
 LICENSED_Q = (
     'mediatype:movies AND format:"h.264" AND downloads:[8 TO *] '
     f"AND {LICENSE_Q} "
-    'AND NOT title:(VHS OR DVD OR "blu-ray" OR radio OR podcast OR hearing OR sermon OR Nielsen OR Season OR livestream OR newsbreak)'
+    'AND NOT title:(VHS OR DVD OR "blu-ray" OR radio OR podcast OR hearing OR sermon OR Nielsen OR Season OR livestream OR newsbreak) '
+    + MEDICAL_Q
 )
-FEDFLIX_Q = 'collection:FedFlix AND mediatype:movies AND format:"h.264"'
-NEWSREEL_Q = 'collection:universal_newsreels AND mediatype:movies AND format:"h.264"'
+FEDFLIX_Q = 'collection:FedFlix AND mediatype:movies AND format:"h.264" ' + MEDICAL_Q
+NEWSREEL_Q = 'collection:universal_newsreels AND mediatype:movies AND format:"h.264" ' + MEDICAL_Q
 LICENSED_YEARS = [
     (1890, 1929), (1930, 1945), (1946, 1959), (1960, 1972), (1973, 1985),
     (1986, 1995), (1996, 2004), (2005, 2012), (2013, 2018), (2019, 2026),
@@ -413,7 +430,8 @@ SEVENTY_EIGHT_Q = "mediatype:audio AND collection:georgeblood AND format:MP3"
 EARLY_FILM_Q = (
     'mediatype:movies AND format:"h.264" AND year:[1890 TO 1930] '
     "AND collection:(animationandcartoons OR vintage_cartoons OR silent_films) "
-    'AND NOT title:(VHS OR DVD OR radio OR podcast OR sermon OR livestream)'
+    'AND NOT title:(VHS OR DVD OR radio OR podcast OR sermon OR livestream) '
+    + MEDICAL_Q
 )
 FMA_Q = (
     "mediatype:audio AND collection:freemusicarchive AND format:MP3 "
@@ -574,6 +592,10 @@ def load_config() -> dict:
 def save_config(cfg: dict) -> None:
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+
+def medical_video(*parts) -> bool:
+    return bool(MEDICAL.search(" ".join(as_str(part) for part in parts)))
 
 
 def as_str(value) -> str:
@@ -809,11 +831,15 @@ def resolve_ia(doc: dict, kind: str, source_id: str, source_label: str, license_
     title = as_str(doc.get("title"))
     if BAD_TITLE.search(title) or (kind == "video" and JUNK_TITLE.search(title)):
         raise ProviderError("skipped a talk or a junk upload")
+    if kind == "video" and medical_video(title, doc.get("subject")):
+        raise ProviderError("skipped a medical film")
     meta = get_json("https://archive.org/metadata/" + urllib.parse.quote(identifier), timeout=30)
     md = meta.get("metadata") or {}
     title = as_str(md.get("title")) or title or identifier
     if BAD_TITLE.search(title) or (kind == "video" and JUNK_TITLE.search(title)):
         raise ProviderError("skipped a talk or a junk upload")
+    if kind == "video" and medical_video(title, md.get("subject"), md.get("collection")):
+        raise ProviderError("skipped a medical film")
     if kind == "audio" and ctx.decade:
         year = year_value(md.get("year") or md.get("date") or doc.get("year"))
         if not fits_decade(ctx, year, md.get("subject"), md.get("genre"), title):
@@ -1358,7 +1384,7 @@ def commons_search(search: str, want: str) -> dict:
         except (TypeError, ValueError):
             duration = None
         title = (page.get("title") or "").replace("File:", "")
-        if BAD_TITLE.search(title):
+        if BAD_TITLE.search(title) or (want == "video" and medical_video(title)):
             continue
         if want == "video":
             if size and (size < 800_000 or size > 250_000_000):
@@ -1475,7 +1501,8 @@ def pick_loc(ctx: Ctx) -> dict:
             if year is None or year > 1930:
                 continue
             title = as_str(row.get("title")) or "Library of Congress film"
-            if BAD_TITLE.search(title) or JUNK_TITLE.search(title):
+            subject = row.get("subject") or row.get("subjects")
+            if BAD_TITLE.search(title) or JUNK_TITLE.search(title) or medical_video(title, subject):
                 continue
             item_url = as_str(row.get("url") or row.get("id"))
             if not item_url:
