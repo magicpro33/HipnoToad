@@ -529,9 +529,10 @@ def store_pick(slot: str, kind: str, status: int, payload: dict) -> None:
 
 def invalidate_slot(slot: str) -> None:
     with _buffer_lock:
-        _ready, _inflight, generation = _buffer_tables(session_key())
+        _ready, inflight, generation = _buffer_tables(session_key())
         generation[slot] = int(generation.get(slot) or 0) + 1
         _ready[slot] = None
+        inflight[slot] = False
 
 
 def invalidate_buffers() -> None:
@@ -813,6 +814,7 @@ def fetch(kind: str) -> None:
             playlist_item()
         else:
             jobs["audio"] = query_for("audio", audio_choice() or [])
+            jobs["audio"]["race"] = "1"
     buffer_jobs: dict[str, dict] = {}
     if jobs:
         if len(jobs) > 1:
@@ -828,12 +830,14 @@ def fetch(kind: str) -> None:
             if kind in ("video", "both") and st.session_state.picture_mode != "generated" and st.session_state.video:
                 extra = [str((st.session_state.video or {}).get("id") or "")]
                 buffer_jobs["next_video"] = query_for("video", [], extra)
-            if kind in ("audio", "both") and audio_choice() is not None and st.session_state.audio:
+            if kind == "both" and audio_choice() is not None and st.session_state.audio:
                 extra = [str((st.session_state.audio or {}).get("id") or "")]
                 buffer_jobs["next_audio"] = query_for("audio", audio_choice() or [], extra)
             if buffer_jobs:
                 for slot, outcome in parallel_picks(buffer_jobs).items():
                     store_pick(slot, "video" if "video" in slot else "audio", outcome[0], outcome[1])
+    if kind == "audio" and audio_choice() is not None and st.session_state.audio:
+        kick_buffer("next_audio")
     notes = [st.session_state.video_error, st.session_state.audio_error]
     st.session_state.status = " · ".join(note for note in notes if note)
 

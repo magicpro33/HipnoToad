@@ -2031,28 +2031,63 @@ def filter_audio_sources(sources: list[str], ctx: Ctx) -> list[str]:
     return trimmed or sources
 
 
-def attempt(sources: list[str], ctx: Ctx) -> dict:
+def _source_label(source_id: str) -> str:
+    return next((row["label"] for row in SOURCES if row["id"] == source_id), source_id)
+
+
+def _pick_source(source_id: str, ctx: Ctx) -> dict:
+    picker = PICKERS.get(source_id)
+    if picker is None:
+        raise ProviderError("unknown source")
+    item = picker(ctx)
+    item["source_label"] = item.get("source_label") or _source_label(source_id)
+    return item
+
+
+def _race_sources(source_ids: list[str], ctx: Ctx, errors: list[str]) -> dict:
+    """Ask every music source at once and keep the first playable track."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    failures = list(errors)
+    pool = ThreadPoolExecutor(max_workers=min(8, len(source_ids)))
+    futures = {pool.submit(_pick_source, source_id, ctx): source_id for source_id in source_ids}
+    try:
+        for future in as_completed(futures):
+            source_id = futures[future]
+            try:
+                return future.result()
+            except Exception as exc:
+                failures.append(f"{_source_label(source_id)}: {exc}")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    detail = " · ".join(failures[-4:])
+    raise ProviderError(detail or "Every source failed")
+
+
+def attempt(sources: list[str], ctx: Ctx, *, race: bool = False) -> dict:
     if not sources:
         raise ProviderError("Turn on at least one source for this side.")
     order = list(sources)
     random.shuffle(order)
     errors = []
+    ready_ids = []
     for source_id in order:
-        picker = PICKERS.get(source_id)
-        label = next((row["label"] for row in SOURCES if row["id"] == source_id), source_id)
-        if picker is None:
+        label = _source_label(source_id)
+        if PICKERS.get(source_id) is None:
             errors.append(f"{label}: unknown source")
             continue
         ready, message = configured(source_id)
         if not ready:
             errors.append(f"{label}: {message}")
             continue
+        ready_ids.append(source_id)
+    if race and len(ready_ids) > 1:
+        return _race_sources(ready_ids, ctx, errors)
+    for source_id in ready_ids:
         try:
-            item = picker(ctx)
-            item["source_label"] = item.get("source_label") or label
-            return item
+            return _pick_source(source_id, ctx)
         except Exception as exc:
-            errors.append(f"{label}: {exc}")
+            errors.append(f"{_source_label(source_id)}: {exc}")
     detail = " · ".join(errors[-4:])
     raise ProviderError(detail or "Every source failed")
 
@@ -2150,7 +2185,7 @@ def do_pick(query: dict) -> tuple[int, dict]:
     def take_audio():
         if not audio_sources:
             raise ProviderError("Turn on at least one music source.")
-        return attempt(audio_sources, ctx)
+        return attempt(audio_sources, ctx, race=str(query.get("race") or "") == "1")
 
     if kind == "both":
         from concurrent.futures import ThreadPoolExecutor
