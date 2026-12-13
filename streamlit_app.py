@@ -1027,6 +1027,7 @@ def main() -> None:
         """,
         unsafe_allow_html=True,
     )
+    player_slot = st.container()
     ensure_state()
     take_pending_music()
     sync_buffer_signature()
@@ -1191,29 +1192,30 @@ def main() -> None:
             )
 
     watch_prefetch()
-    event = PLAYER(
-        video=for_player(st.session_state.video),
-        audio=for_player(st.session_state.audio),
-        upcomingVideo=upcoming_item("next_video", st.session_state.video),
-        upcomingAudio=upcoming_item("next_audio", st.session_state.audio),
-        pictureMode=st.session_state.picture_mode,
-        soundtrack=st.session_state.soundtrack,
-        clip=int(st.session_state.clip or 0),
-        visual=st.session_state.visual,
-        visualAmount=float(st.session_state.visual_amount) / 100.0,
-        trip=st.session_state.trip,
-        tripSpeed=float(st.session_state.trip_speed) / 100.0,
-        musicVolume=float(st.session_state.music_volume) / 100.0,
-        pictureVolume=float(st.session_state.picture_volume) / 100.0,
-        autoVideo=bool(st.session_state.auto_video),
-        autoAudio=bool(st.session_state.auto_audio),
-        error=st.session_state.status or "",
-        seq=int(st.session_state.seq or 0),
-        started=bool(st.session_state.started),
-        musicMenu=music_menu(),
-        key="hipnotoad_player",
-        default=None,
-    )
+    with player_slot:
+        event = PLAYER(
+            video=for_player(st.session_state.video),
+            audio=for_player(st.session_state.audio),
+            upcomingVideo=upcoming_item("next_video", st.session_state.video),
+            upcomingAudio=upcoming_item("next_audio", st.session_state.audio),
+            pictureMode=st.session_state.picture_mode,
+            soundtrack=st.session_state.soundtrack,
+            clip=int(st.session_state.clip or 0),
+            visual=st.session_state.visual,
+            visualAmount=float(st.session_state.visual_amount) / 100.0,
+            trip=st.session_state.trip,
+            tripSpeed=float(st.session_state.trip_speed) / 100.0,
+            musicVolume=float(st.session_state.music_volume) / 100.0,
+            pictureVolume=float(st.session_state.picture_volume) / 100.0,
+            autoVideo=bool(st.session_state.auto_video),
+            autoAudio=bool(st.session_state.auto_audio),
+            error=st.session_state.status or "",
+            seq=int(st.session_state.seq or 0),
+            started=bool(st.session_state.started),
+            musicMenu=music_menu(),
+            key="hipnotoad_player",
+            default=None,
+        )
     handle_player(event)
 
 
