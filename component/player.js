@@ -67,6 +67,11 @@
   const failedVideo = {};
   let pendingNote = "";
   let pendingTimer = 0;
+  let localVolume = null;
+  let seenVolume = null;
+  const volumeBox = document.getElementById("volume-pick");
+  const volumeInput = document.getElementById("volume");
+  const volumeValue = document.getElementById("volume-value");
   const pausedLabel = document.getElementById("paused");
 
   function send(action, reason) {
@@ -178,6 +183,28 @@
     try { el.load(); } catch (error) { /* element released */ }
   }
 
+  function musicLevelNow() {
+    const fromApp = Number(args.musicVolume);
+    const appLevel = Number.isFinite(fromApp) ? Math.max(0, Math.min(1, fromApp)) : 0.85;
+    if (seenVolume !== null && Math.abs(appLevel - seenVolume) > 0.0001) localVolume = null;
+    seenVolume = appLevel;
+    return localVolume === null ? appLevel : localVolume;
+  }
+
+  function paintVolume() {
+    if (!volumeInput) return;
+    const level = musicLevelNow();
+    const free = (args.soundtrack || "free") === "free" && !spotifyOn;
+    volumeInput.disabled = !free;
+    volumeBox.classList.toggle("off", !free);
+    volumeBox.title = free ? "" : "Volume applies to the music this app plays. Use the Spotify bar for Spotify.";
+    if (document.activeElement !== volumeInput) {
+      const percent = String(Math.round(level * 100));
+      volumeInput.value = percent;
+      volumeValue.textContent = percent;
+    }
+  }
+
   function applyVolumes() {
     const hearMovie = args.soundtrack === "movie";
     const pictureVolume = hearMovie ? 1 : Number(args.pictureVolume);
@@ -186,8 +213,7 @@
     front.muted = level <= 0.001;
     back.volume = 0;
     back.muted = true;
-    const musicVolume = Number(args.musicVolume);
-    const musicLevel = Number.isFinite(musicVolume) ? Math.max(0, Math.min(1, musicVolume)) : 0.85;
+    const musicLevel = musicLevelNow();
     music.volume = musicLevel;
     music.muted = musicLevel <= 0.001;
     musicNext.volume = musicLevel;
@@ -670,7 +696,7 @@
     line(pictureLine, "Picture", pictureItem);
     line(musicLine, "Music", musicItem);
     paintPick("music-pick", args.musicMenu || {});
-    paintPick("source-pick", args.sourceMenu || {});
+    paintVolume();
     statusLine.textContent = pending ? pendingNote : (args.error || "");
     if (unlocked && (pictureReady() || soundReady())) veil.hidden = true;
     const showing = Boolean(front.getAttribute("src") && !front.error);
@@ -1001,7 +1027,7 @@
     const choice = event.target.closest(".music-pick-menu [data-id]");
     if (!choice) return;
     const pick = choice.closest(".music-pick");
-    const spec = pick.id === "source-pick" ? (args.sourceMenu || {}) : (args.musicMenu || {});
+    const spec = args.musicMenu || {};
     const picked = choice.getAttribute("data-id") || "";
     closePick(pick);
     if (!picked || !spec.kind || spec.kind === "locked" || picked === spec.value) return;
@@ -1012,6 +1038,21 @@
       reason: "click",
       kind: spec.kind,
       value: picked,
+      tick: Date.now(),
+    });
+  });
+
+  volumeInput.addEventListener("input", function () {
+    localVolume = Math.max(0, Math.min(1, Number(volumeInput.value) / 100));
+    volumeValue.textContent = String(Math.round(localVolume * 100));
+    applyVolumes();
+  });
+  volumeInput.addEventListener("change", function () {
+    if (localVolume === null) return;
+    Streamlit.setComponentValue({
+      action: "music-volume",
+      reason: "click",
+      value: localVolume,
       tick: Date.now(),
     });
   });

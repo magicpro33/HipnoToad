@@ -90,6 +90,25 @@
       color: #f6e7c8;
     }
     .music-pick-menu button:hover { background: rgba(244, 239, 230, 0.08); }
+    .volume-pick {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      min-width: 8.5rem;
+      padding: 0.28rem 0.85rem;
+      border-radius: 0.9rem;
+      border: 1px solid rgba(244, 239, 230, 0.22);
+      background: rgba(16, 14, 11, 0.55);
+    }
+    .volume-pick.off { opacity: 0.45; }
+    .volume-pick input[type="range"] {
+      width: 100%;
+      margin: 0;
+      height: 1.1rem;
+      accent-color: #e2a04a;
+      cursor: pointer;
+    }
+    .volume-pick.off input[type="range"] { cursor: default; }
     #spotify {
       position: absolute;
       left: 0;
@@ -174,13 +193,10 @@
           </button>
           <div class="music-pick-menu" role="listbox" hidden></div>
         </div>
-        <div id="source-pick" class="music-pick" hidden>
-          <button class="music-pick-button" type="button" aria-haspopup="listbox" aria-expanded="false">
-            <span class="music-pick-label">Music source</span>
-            <span class="music-pick-value">All sources</span>
-          </button>
-          <div class="music-pick-menu" role="listbox" hidden></div>
-        </div>
+        <label id="volume-pick" class="volume-pick">
+          <span class="music-pick-label">Volume <span id="volume-value">85</span></span>
+          <input id="volume" type="range" min="0" max="100" step="1" value="85" aria-label="Music volume">
+        </label>
         <button id="next-picture" type="button">Next picture</button>
         <button id="next-song" type="button">Next song</button>
         <button id="new-pair" type="button">New pair</button>
@@ -191,6 +207,6 @@
   <script src="visuals.js?v=5"></script>
   <script src="trip.js?v=8"></script>
   <script src="generated.js?v=4"></script>
-  <script src="player.js?v=13"></script>
+  <script src="player.js?v=14"></script>
 </body>
 </html>
