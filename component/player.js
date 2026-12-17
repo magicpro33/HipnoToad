@@ -621,12 +621,17 @@
     if (pausedLabel) pausedLabel.hidden = false;
   }
 
+  function sensoryActiveNow() {
+    const n = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
+    return n >= 2;
+  }
+
   function thaw() {
     if (pausedLabel) pausedLabel.hidden = true;
     if (window.Visuals) Visuals.setFrozen(false);
-    if (window.Trip) Trip.setSpeed(tripSpeed());
+    if (window.Trip) Trip.setSpeed(held || sensoryActiveNow() ? 0 : tripSpeed());
     if (window.Sensory) Sensory.setFrozen(false);
-    if ((args.pictureMode || "") === "generated" && window.Generated) {
+    if ((args.pictureMode || "") === "generated" && window.Generated && !sensoryActiveNow()) {
       Generated.attach();
       Generated.start();
     }
@@ -678,16 +683,20 @@
     }
     const videoStale = playedAhead && leftVideoId && args.video && String(args.video.id) === String(leftVideoId);
     const audioStale = playedAudioAhead && leftAudioId && args.audio && String(args.audio.id) === String(leftAudioId);
+    const sensoryLevel = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
+    const sensoryActive = sensoryLevel >= 2;
     if (window.Visuals) {
-      Visuals.setMode(args.visual || "off");
+      // Winamp overlays belong to Level 1 only.
+      Visuals.setMode(sensoryActive ? "off" : (args.visual || "off"));
       Visuals.setAmount(args.visualAmount == null ? 0.4 : args.visualAmount);
     }
     if (window.Trip) {
-      Trip.setMode(args.trip || "off");
-      Trip.setSpeed(held ? 0 : tripSpeed());
+      // Picture trip effects belong to Level 1 only.
+      Trip.setMode(sensoryActive ? "off" : (args.trip || "off"));
+      Trip.setSpeed(held || sensoryActive ? 0 : tripSpeed());
     }
     if (window.Sensory) {
-      Sensory.setLevel(args.sensoryLevel == null ? 1 : args.sensoryLevel);
+      Sensory.setLevel(sensoryLevel);
       Sensory.setFrozen(held);
     }
     applyVolumes();

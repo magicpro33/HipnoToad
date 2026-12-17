@@ -145,18 +145,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 #sensory[hidden] { display: none !important; }
 
+/* Levels 2–6 replace the Level 1 picture stack; hide trip/overlays/video. */
 body.sensory-on #stage video,
 body.sensory-on #generated,
-body.sensory-on #poster {
-  opacity: 0.22;
-  filter: blur(10px) saturate(0.7);
-}
-
-body.sensory-dream #stage video,
-body.sensory-dream #generated,
-body.sensory-dream #poster,
-body.sensory-dream #visuals,
-body.sensory-dream #trip-screen {
+body.sensory-on #poster,
+body.sensory-on #visuals,
+body.sensory-on #trip-screen {
   opacity: 0 !important;
   visibility: hidden !important;
 }

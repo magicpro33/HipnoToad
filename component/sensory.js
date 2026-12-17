@@ -181,14 +181,12 @@ const Sensory = (() => {
     }
   }
 
-  // Levels 2–4 get brown noise; level 5+ speech-band noise + phantom syllables.
+  // Audio beds by level only:
+  // 2–4 brown (multimodal Ganzfeld), 5 phantom/speech, 6 silent (flicker only).
   function syncBed() {
-    if (level < 2) {
-      startNoise("off");
-      return;
-    }
-    if (level >= 5) startNoise("phantom");
-    else startNoise("brown");
+    if (level === 5) startNoise("phantom");
+    else if (level >= 2 && level <= 4) startNoise("brown");
+    else startNoise("off");
   }
 
   function setLevel(next) {
@@ -209,9 +207,10 @@ const Sensory = (() => {
 
   function setFrozen(value) {
     frozen = Boolean(value);
-    if (frozen && masterGain && audioCtx) {
+    if (!masterGain || !audioCtx) return;
+    if (frozen || level < 2 || level === 6) {
       masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
-    } else if (!frozen && level >= 2 && masterGain && audioCtx) {
+    } else {
       masterGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.08);
     }
   }
@@ -221,7 +220,7 @@ const Sensory = (() => {
   }
 
   function musicScale() {
-    if (level < 2 || frozen) return 1;
+    if (frozen || level < 2 || level === 6) return 1;
     return musicDuck;
   }
 
@@ -320,11 +319,12 @@ const Sensory = (() => {
     const breathe = Math.sin((now - t0) * 0.001 * Math.PI * 2 * 1.4);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (level >= 6) {
+    // Each level draws only what it needs (plus lower sensory layers 2–5).
+    if (level === 6) {
       drawDreamachine(now);
       return;
     }
-    drawGanzfeld(now, breathe);
+    if (level >= 2) drawGanzfeld(now, breathe);
     if (level >= 3) drawPulseVeil(breathe);
     if (level >= 4) drawPatterns(now, breathe);
   }

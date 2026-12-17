@@ -1126,8 +1126,9 @@ def main() -> None:
             key="sensory_level",
         )
         st.caption(
-            "Level 1 keeps today’s vibe. Levels 2–5 add soft field, pulse, patterns, and noise. "
-            "Level 6 is a ~10 Hz closed-eye flicker — use only if you accepted the risk."
+            "Level 1 uses the Winamp overlay and picture effect. "
+            "Levels 2–5 replace those with soft field, pulse, patterns, and noise. "
+            "Level 6 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
         )
         st.slider("Music", 0, 100, key="music_volume")
         st.slider("Picture sound", 0, 100, key="picture_volume")
