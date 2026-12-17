@@ -73,6 +73,28 @@
   const volumeInput = document.getElementById("volume");
   const volumeValue = document.getElementById("volume-value");
   const pausedLabel = document.getElementById("paused");
+  const riskGate = document.getElementById("risk-gate");
+  const riskYes = document.getElementById("risk-yes");
+  const riskNo = document.getElementById("risk-no");
+  let riskOk = false;
+
+  function paintRisk() {
+    if (!riskGate) return;
+    riskGate.hidden = Boolean(riskOk);
+  }
+
+  function closeApp() {
+    try {
+      if (window.top && window.top !== window) window.top.close();
+      else window.close();
+    } catch (error) { /* ignore */ }
+    try {
+      const root = window.top || window;
+      root.location.replace("about:blank");
+    } catch (error) {
+      try { window.location.replace("about:blank"); } catch (err) { /* ignore */ }
+    }
+  }
 
   function send(action, reason) {
     if (pending) return;
@@ -699,6 +721,8 @@
       Sensory.setLevel(sensoryLevel);
       Sensory.setFrozen(held);
     }
+    if (args.riskAccepted) riskOk = true;
+    paintRisk();
     applyVolumes();
     applyVideo(args.video || null);
     applyAudio(args.audio || null);
@@ -864,6 +888,7 @@
   armMusic(musicNext);
 
   document.getElementById("start").addEventListener("click", function () {
+    if (!riskOk) return;
     unlocked = true;
     held = false;
     veil.hidden = true;
@@ -873,6 +898,28 @@
     gestureUnlock(musicNext);
     if (!args.started) sendQuiet("arm");
   });
+
+  if (riskYes) {
+    riskYes.addEventListener("click", function () {
+      riskOk = true;
+      paintRisk();
+      Streamlit.setComponentValue({
+        action: "risk-accept",
+        reason: "click",
+        tick: Date.now(),
+      });
+    });
+  }
+  if (riskNo) {
+    riskNo.addEventListener("click", function () {
+      Streamlit.setComponentValue({
+        action: "risk-decline",
+        reason: "click",
+        tick: Date.now(),
+      });
+      closeApp();
+    });
+  }
 
   document.getElementById("next-picture").addEventListener("click", function () { goNextVideo("click"); });
   document.getElementById("next-song").addEventListener("click", function () { goNextAudio("click"); });

@@ -115,6 +115,7 @@ def ensure_state() -> None:
         "trip_speed": 44,
         "sensory_level": 1,
         "risk_accepted": False,
+        "risk_declined": False,
         "music_volume": 85,
         "picture_volume": 0,
         "auto_video": True,
@@ -946,6 +947,12 @@ def handle_player(event) -> None:
         take_buffered("audio", event, allow_fetch=False)
     elif action == "music-volume":
         st.session_state.pending_music_volume = event.get("value")
+    elif action == "risk-accept":
+        st.session_state.risk_accepted = True
+        st.session_state.risk_declined = False
+    elif action == "risk-decline":
+        st.session_state.risk_declined = True
+        st.session_state.risk_accepted = False
     elif action == "music-menu":
         kind = str(event.get("kind") or "")
         value = str(event.get("value") or "")
@@ -1038,16 +1045,9 @@ def main() -> None:
         unsafe_allow_html=True,
     )
     ensure_state()
-    if not st.session_state.risk_accepted:
+    if st.session_state.risk_declined:
         st.markdown("## HipnoToad")
-        st.warning(
-            "Flashing lights, intense visuals, and ambiguous sound can trigger seizures, "
-            "migraine, or distress. Skip this app if you have photosensitive epilepsy or feel unwell. "
-            "Higher Sensory levels raise that risk. Use at your own risk."
-        )
-        if st.button("I accept the risk", type="primary"):
-            st.session_state.risk_accepted = True
-            st.rerun()
+        st.info("Closed. You can close this tab.")
         st.stop()
     player_slot = st.container()
     take_pending_music()
@@ -1238,6 +1238,7 @@ def main() -> None:
             trip=st.session_state.trip,
             tripSpeed=float(st.session_state.trip_speed) / 100.0,
             sensoryLevel=int(st.session_state.sensory_level or 1),
+            riskAccepted=bool(st.session_state.risk_accepted),
             musicVolume=float(st.session_state.music_volume) / 100.0,
             pictureVolume=float(st.session_state.picture_volume) / 100.0,
             autoVideo=bool(st.session_state.auto_video),

@@ -159,6 +159,43 @@
       pointer-events: none;
     }
     #paused[hidden] { display: none !important; }
+    #risk-gate {
+      position: absolute;
+      inset: 0;
+      z-index: 12;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+      background: rgba(8, 6, 4, 0.55);
+      backdrop-filter: blur(2px);
+    }
+    #risk-gate[hidden] { display: none !important; }
+    #risk-gate .risk-card {
+      max-width: 28rem;
+      padding: 1.25rem 1.35rem 1.15rem;
+      border-radius: 1rem;
+      border: 1px solid rgba(244, 239, 230, 0.22);
+      background: rgba(16, 14, 11, 0.92);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+    #risk-gate .risk-card h2 {
+      margin: 0 0 0.55rem;
+      font-family: Georgia, "Iowan Old Style", serif;
+      font-weight: 500;
+      font-size: 1.35rem;
+    }
+    #risk-gate .risk-card p {
+      margin: 0 0 1rem;
+      color: #cbbfae;
+      line-height: 1.45;
+      font-size: 0.95rem;
+    }
+    #risk-gate .risk-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
   </style>
 </head>
 <body>
@@ -177,6 +214,19 @@
         <h1>HipnoToad</h1>
       </div>
       <button id="start" class="primary" type="button">Start the vibe</button>
+    </div>
+    <div id="risk-gate" role="dialog" aria-modal="true" aria-labelledby="risk-title">
+      <div class="risk-card">
+        <h2 id="risk-title">Before you start</h2>
+        <p>
+          Flashing lights, intense visuals, and ambiguous sound can trigger seizures,
+          migraine, or distress. Skip this if you have photosensitive epilepsy or feel unwell.
+        </p>
+        <div class="risk-actions">
+          <button id="risk-yes" class="primary" type="button">I accept</button>
+          <button id="risk-no" type="button">No</button>
+        </div>
+      </div>
     </div>
     <p id="paused" hidden>Paused</p>
     <div id="loading" hidden>Finding a new reel…</div>
@@ -209,6 +259,6 @@
   <script src="trip.js?v=8"></script>
   <script src="generated.js?v=4"></script>
   <script src="sensory.js?v=2"></script>
-  <script src="player.js?v=16"></script>
+  <script src="player.js?v=17"></script>
 </body>
 </html>
