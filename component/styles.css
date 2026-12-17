@@ -133,6 +133,34 @@ button:disabled { opacity: 0.45; cursor: default; }
   background: transparent;
 }
 
+#sensory {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+  background: transparent;
+}
+
+#sensory[hidden] { display: none !important; }
+
+body.sensory-on #stage video,
+body.sensory-on #generated,
+body.sensory-on #poster {
+  opacity: 0.22;
+  filter: blur(10px) saturate(0.7);
+}
+
+body.sensory-dream #stage video,
+body.sensory-dream #generated,
+body.sensory-dream #poster,
+body.sensory-dream #visuals,
+body.sensory-dream #trip-screen {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
 #veil, #loading {
   position: absolute;
   z-index: 6;

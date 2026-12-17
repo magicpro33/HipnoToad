@@ -53,6 +53,14 @@ TRIPS = [
     ("kaleido", "Kaleidoscope"),
     ("bloom", "Bloom"),
 ]
+SENSORY = [
+    (1, "Level 1 — Current vibe"),
+    (2, "Level 2 — Soft field (Ganzfeld)"),
+    (3, "Level 3 — Soft pulse"),
+    (4, "Level 4 — Pattern morph"),
+    (5, "Level 5 — Pareidolic sound"),
+    (6, "Level 6 — Closed-eye flicker"),
+]
 CLIPS = [
     (60, "1 min clips"),
     (180, "3 min clips"),
@@ -105,6 +113,8 @@ def ensure_state() -> None:
         "visual_amount": 100,
         "trip": "trip",
         "trip_speed": 44,
+        "sensory_level": 1,
+        "risk_accepted": False,
         "music_volume": 85,
         "picture_volume": 0,
         "auto_video": True,
@@ -1027,8 +1037,19 @@ def main() -> None:
         """,
         unsafe_allow_html=True,
     )
-    player_slot = st.container()
     ensure_state()
+    if not st.session_state.risk_accepted:
+        st.markdown("## HipnoToad")
+        st.warning(
+            "Flashing lights, intense visuals, and ambiguous sound can trigger seizures, "
+            "migraine, or distress. Skip this app if you have photosensitive epilepsy or feel unwell. "
+            "Higher Sensory levels raise that risk. Use at your own risk."
+        )
+        if st.button("I accept the risk", type="primary"):
+            st.session_state.risk_accepted = True
+            st.rerun()
+        st.stop()
+    player_slot = st.container()
     take_pending_music()
     sync_buffer_signature()
     if st.session_state.pop("want_style_song", False):
@@ -1098,6 +1119,16 @@ def main() -> None:
         st.slider("Overlay strength", 0, 100, key="visual_amount")
         st.selectbox("Picture effect", list(dict(TRIPS)), format_func=lambda item: dict(TRIPS)[item], key="trip")
         st.slider("Effect speed", 0, 100, key="trip_speed")
+        st.selectbox(
+            "Sensory level",
+            [row[0] for row in SENSORY],
+            format_func=lambda item: dict(SENSORY)[item],
+            key="sensory_level",
+        )
+        st.caption(
+            "Level 1 keeps today’s vibe. Levels 2–5 add soft field, pulse, patterns, and noise. "
+            "Level 6 is a ~10 Hz closed-eye flicker — use only if you accepted the risk."
+        )
         st.slider("Music", 0, 100, key="music_volume")
         st.slider("Picture sound", 0, 100, key="picture_volume")
         st.checkbox("Next picture when the clip ends", key="auto_video")
@@ -1205,6 +1236,7 @@ def main() -> None:
             visualAmount=float(st.session_state.visual_amount) / 100.0,
             trip=st.session_state.trip,
             tripSpeed=float(st.session_state.trip_speed) / 100.0,
+            sensoryLevel=int(st.session_state.sensory_level or 1),
             musicVolume=float(st.session_state.music_volume) / 100.0,
             pictureVolume=float(st.session_state.picture_volume) / 100.0,
             autoVideo=bool(st.session_state.auto_video),

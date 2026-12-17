@@ -188,7 +188,9 @@
     const appLevel = Number.isFinite(fromApp) ? Math.max(0, Math.min(1, fromApp)) : 0.85;
     if (seenVolume !== null && Math.abs(appLevel - seenVolume) > 0.0001) localVolume = null;
     seenVolume = appLevel;
-    return localVolume === null ? appLevel : localVolume;
+    const base = localVolume === null ? appLevel : localVolume;
+    const duck = window.Sensory && typeof Sensory.musicScale === "function" ? Sensory.musicScale() : 1;
+    return Math.max(0, Math.min(1, base * duck));
   }
 
   function paintVolume() {
@@ -614,6 +616,7 @@
       Visuals.setFrozen(true);
     }
     if (window.Trip) Trip.setSpeed(0);
+    if (window.Sensory) Sensory.setFrozen(true);
     if (window.Generated) Generated.stop();
     if (pausedLabel) pausedLabel.hidden = false;
   }
@@ -622,6 +625,7 @@
     if (pausedLabel) pausedLabel.hidden = true;
     if (window.Visuals) Visuals.setFrozen(false);
     if (window.Trip) Trip.setSpeed(tripSpeed());
+    if (window.Sensory) Sensory.setFrozen(false);
     if ((args.pictureMode || "") === "generated" && window.Generated) {
       Generated.attach();
       Generated.start();
@@ -650,6 +654,10 @@
       Visuals.wake();
       Visuals.setFrozen(false);
     }
+    if (window.Sensory) {
+      Sensory.wake();
+      Sensory.setFrozen(false);
+    }
     if (front.style.visibility !== "hidden") playEl(front);
     if (!spotifyOn) playEl(music);
     if ((args.pictureMode || "") === "generated" && window.Generated) {
@@ -677,6 +685,10 @@
     if (window.Trip) {
       Trip.setMode(args.trip || "off");
       Trip.setSpeed(held ? 0 : tripSpeed());
+    }
+    if (window.Sensory) {
+      Sensory.setLevel(args.sensoryLevel == null ? 1 : args.sensoryLevel);
+      Sensory.setFrozen(held);
     }
     applyVolumes();
     applyVideo(args.video || null);
