@@ -90,23 +90,42 @@
       color: #f6e7c8;
     }
     .music-pick-menu button:hover { background: rgba(244, 239, 230, 0.08); }
+    #sensory-pick .music-pick-button {
+      min-width: 0;
+      max-width: 11rem;
+      padding: 0.12rem 0.45rem;
+      gap: 0;
+      border-radius: 0.55rem;
+    }
+    #sensory-pick .music-pick-label {
+      font-size: 0.58rem;
+      letter-spacing: 0.12em;
+    }
+    #sensory-pick .music-pick-value {
+      max-width: 10rem;
+      font-size: 0.72rem;
+      line-height: 1.15;
+    }
+    #sensory-pick .music-pick-menu {
+      width: max(100%, 12.5rem);
+    }
     .volume-pick {
       display: flex;
       flex-direction: column;
-      gap: 0.1rem;
-      min-width: 4.25rem;
-      max-width: 4.75rem;
-      padding: 0.18rem 0.45rem;
-      border-radius: 0.7rem;
+      gap: 0.12rem;
+      min-width: 5.5rem;
+      max-width: 6.25rem;
+      padding: 0.22rem 0.55rem;
+      border-radius: 0.75rem;
       border: 1px solid rgba(244, 239, 230, 0.22);
       background: rgba(16, 14, 11, 0.55);
     }
-    .volume-pick .music-pick-label { font-size: 0.55rem; }
+    .volume-pick .music-pick-label { font-size: 0.58rem; }
     .volume-pick.off { opacity: 0.45; }
     .volume-pick input[type="range"] {
       width: 100%;
       margin: 0;
-      height: 0.7rem;
+      height: 0.85rem;
       accent-color: #e2a04a;
       cursor: pointer;
     }

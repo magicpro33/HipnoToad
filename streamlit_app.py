@@ -145,7 +145,14 @@ def ensure_state() -> None:
         level = int(st.session_state.get("sensory_level") or 1)
     except (TypeError, ValueError):
         level = 1
-    st.session_state.sensory_level = SENSORY_LEVEL_REMAP.get(level, 1)
+    # One-time migrate from the old 6-level menu. Do not remap every run —
+    # that forced new Levels 3–4 back onto Level 2.
+    if not st.session_state.get("sensory_levels_v2"):
+        level = SENSORY_LEVEL_REMAP.get(level, 1)
+        st.session_state.sensory_levels_v2 = True
+    if level not in dict(SENSORY):
+        level = 1
+    st.session_state.sensory_level = level
     if not st.session_state.get("trip_default_v2"):
         # Psychedelic is the default for Levels 1–3 after the sensory menu shrink.
         if st.session_state.get("trip") in (None, "", "off"):
