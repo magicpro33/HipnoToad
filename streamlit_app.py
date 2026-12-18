@@ -1168,33 +1168,39 @@ def main() -> None:
             "Levels 2–3 add pattern morph, noise, and pareidolic sound. "
             "Level 4 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
         )
-        st.selectbox("Music style", list(genres), format_func=lambda item: genres[item], key="genre")
-        st.text_input("Or type one", max_chars=40, placeholder="klezmer, piano…", key="custom")
-        st.selectbox("Soundtrack", list(dict(SOUNDTRACKS)), format_func=lambda item: dict(SOUNDTRACKS)[item], key="soundtrack")
-        st.selectbox("Picture", list(picture_names), format_func=lambda item: picture_names[item], key="picture_mode")
-        st.caption(picture_blurbs.get(st.session_state.picture_mode, ""))
-        st.selectbox("Length", [row[0] for row in CLIPS], format_func=lambda item: dict(CLIPS)[item], key="clip")
-        st.selectbox("Winamp overlay", list(dict(VISUALS)), format_func=lambda item: dict(VISUALS)[item], key="visual")
-        st.slider("Overlay strength", 0, 100, key="visual_amount")
-        st.selectbox("Picture effect", list(dict(TRIPS)), format_func=lambda item: dict(TRIPS)[item], key="trip")
-        st.slider("Effect speed", 0, 100, key="trip_speed")
-        st.checkbox(
-            "Colorize black-and-white clips",
-            key="trip_colorize_bw",
-            help="Adds a sepia base so hue effects show on grayscale film.",
-        )
-        st.slider("Music", 0, 100, key="music_volume")
-        st.slider("Picture sound", 0, 100, key="picture_volume")
-        st.checkbox("Next picture when the clip ends", key="auto_video")
-        st.checkbox("Next song when the track ends", key="auto_audio")
 
-        with st.expander("Sources"):
+        with st.expander("Video", expanded=False):
+            st.selectbox("Picture", list(picture_names), format_func=lambda item: picture_names[item], key="picture_mode")
+            st.caption(picture_blurbs.get(st.session_state.picture_mode, ""))
+            st.selectbox("Length", [row[0] for row in CLIPS], format_func=lambda item: dict(CLIPS)[item], key="clip")
+            st.selectbox("Winamp overlay", list(dict(VISUALS)), format_func=lambda item: dict(VISUALS)[item], key="visual")
+            st.slider("Overlay strength", 0, 100, key="visual_amount")
+            st.selectbox("Picture effect", list(dict(TRIPS)), format_func=lambda item: dict(TRIPS)[item], key="trip")
+            st.slider("Effect speed", 0, 100, key="trip_speed")
+            st.checkbox(
+                "Colorize black-and-white clips",
+                key="trip_colorize_bw",
+                help="Adds a sepia base so hue effects show on grayscale film.",
+            )
+            st.slider("Picture sound", 0, 100, key="picture_volume")
+            st.checkbox("Next picture when the clip ends", key="auto_video")
             st.multiselect(
                 "Picture sources",
                 video_ids,
                 format_func=lambda item: source_label.get(item, item),
                 key="video_sources",
             )
+            st.caption(
+                "Early pictures and Openverse play with no account. "
+                "Pexels and Pixabay stay quiet until a free key is saved."
+            )
+
+        with st.expander("Audio", expanded=False):
+            st.selectbox("Music style", list(genres), format_func=lambda item: genres[item], key="genre")
+            st.text_input("Or type one", max_chars=40, placeholder="klezmer, piano…", key="custom")
+            st.selectbox("Soundtrack", list(dict(SOUNDTRACKS)), format_func=lambda item: dict(SOUNDTRACKS)[item], key="soundtrack")
+            st.slider("Music", 0, 100, key="music_volume")
+            st.checkbox("Next song when the track ends", key="auto_audio")
             st.multiselect(
                 "Music sources",
                 audio_ids,
@@ -1202,8 +1208,8 @@ def main() -> None:
                 key="audio_sources",
             )
             st.caption(
-                "Early pictures, Openverse, the Free Music Archive, and SomaFM play with no account. "
-                "Pexels, Pixabay, and Jamendo stay quiet until a free key is saved. "
+                "The Free Music Archive and SomaFM play with no account. "
+                "Jamendo stays quiet until a free key is saved. "
                 "Amazon Music has no playback API for outside apps."
             )
 
