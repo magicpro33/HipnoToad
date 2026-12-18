@@ -740,6 +740,7 @@
     }
     line(pictureLine, "Picture", pictureItem);
     line(musicLine, "Music", musicItem);
+    paintPick("sensory-pick", args.sensoryMenu || {});
     paintPick("music-pick", args.musicMenu || {});
     paintVolume();
     statusLine.textContent = pending ? pendingNote : (args.error || "");
@@ -1095,12 +1096,22 @@
     const choice = event.target.closest(".music-pick-menu [data-id]");
     if (!choice) return;
     const pick = choice.closest(".music-pick");
-    const spec = args.musicMenu || {};
+    const sensoryPick = pick && pick.id === "sensory-pick";
+    const spec = sensoryPick ? (args.sensoryMenu || {}) : (args.musicMenu || {});
     const picked = choice.getAttribute("data-id") || "";
     closePick(pick);
-    if (!picked || !spec.kind || spec.kind === "locked" || picked === spec.value) return;
+    if (!picked || !spec.kind || spec.kind === "locked" || picked === String(spec.value)) return;
     const shown = pick.querySelector(".music-pick-value");
     if (shown) shown.textContent = choice.textContent;
+    if (sensoryPick) {
+      Streamlit.setComponentValue({
+        action: "sensory-menu",
+        reason: "click",
+        value: Number(picked),
+        tick: Date.now(),
+      });
+      return;
+    }
     Streamlit.setComponentValue({
       action: "music-menu",
       reason: "click",

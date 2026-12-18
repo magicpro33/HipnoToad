@@ -276,6 +276,17 @@ def music_menu() -> dict:
     }
 
 
+def sensory_menu() -> dict:
+    """Sensory level choices for the full-screen bar."""
+    current = int(st.session_state.sensory_level or 1)
+    return {
+        "label": "Sensory",
+        "kind": "sensory",
+        "value": str(current),
+        "options": [{"id": str(level), "label": label} for level, label in SENSORY],
+    }
+
+
 def ensure_playlist_choices() -> list[dict]:
     if st.session_state.get("playlists_loaded"):
         return list(st.session_state.playlists or [])
@@ -319,6 +330,7 @@ def take_pending_music() -> None:
     genre = str(st.session_state.pop("pending_genre", "") or "")
     playlist_id = str(st.session_state.pop("pending_menu_playlist", "") or "")
     volume = st.session_state.pop("pending_music_volume", None)
+    sensory = st.session_state.pop("pending_sensory_level", None)
     if genre and genre in dict(catalog.GENRES) and genre != st.session_state.genre:
         if st.session_state.soundtrack in ("free", "spotify-random"):
             st.session_state.genre = genre
@@ -328,6 +340,13 @@ def take_pending_music() -> None:
             st.session_state.music_volume = max(0, min(100, int(round(float(volume) * 100))))
         except (TypeError, ValueError):
             pass
+    if sensory is not None:
+        try:
+            level = int(sensory)
+        except (TypeError, ValueError):
+            level = 0
+        if level in dict(SENSORY):
+            st.session_state.sensory_level = level
     if playlist_id and st.session_state.soundtrack == "playlist":
         apply_menu_playlist(playlist_id)
 
@@ -947,6 +966,8 @@ def handle_player(event) -> None:
         take_buffered("audio", event, allow_fetch=False)
     elif action == "music-volume":
         st.session_state.pending_music_volume = event.get("value")
+    elif action == "sensory-menu":
+        st.session_state.pending_sensory_level = event.get("value")
     elif action == "risk-accept":
         st.session_state.risk_accepted = True
         st.session_state.risk_declined = False
@@ -1212,17 +1233,6 @@ def main() -> None:
                     st.session_state.status = "Playlist saved."
                     st.rerun()
 
-        with st.expander("Host this app"):
-            st.markdown(
-                "1. Push this folder to GitHub.\n"
-                "2. At [share.streamlit.io](https://share.streamlit.io), deploy `streamlit_app.py`.\n"
-                "3. Put API keys in the app's Secrets using `.streamlit/secrets.toml.example`.\n"
-                "4. Copy the app address into the Spotify dashboard as the redirect URI, then Sync Spotify.\n\n"
-                "Pictures come from Prelinger, the Internet Archive, NASA, the Library of Congress, "
-                "Wikimedia, and the other sources you leave on. Songs come from netlabels, early records, "
-                "Audius, ccMixter, and Wikimedia. Local movie folders stay on the desktop player."
-            )
-
     watch_prefetch()
     with player_slot:
         event = PLAYER(
@@ -1247,6 +1257,7 @@ def main() -> None:
             seq=int(st.session_state.seq or 0),
             started=bool(st.session_state.started),
             musicMenu=music_menu(),
+            sensoryMenu=sensory_menu(),
             key="hipnotoad_player",
             default=None,
         )
