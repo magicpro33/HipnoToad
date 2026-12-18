@@ -1109,16 +1109,6 @@ def main() -> None:
         if st.session_state.status:
             st.warning(st.session_state.status)
 
-        st.selectbox("Music style", list(genres), format_func=lambda item: genres[item], key="genre")
-        st.text_input("Or type one", max_chars=40, placeholder="klezmer, piano…", key="custom")
-        st.selectbox("Soundtrack", list(dict(SOUNDTRACKS)), format_func=lambda item: dict(SOUNDTRACKS)[item], key="soundtrack")
-        st.selectbox("Picture", list(picture_names), format_func=lambda item: picture_names[item], key="picture_mode")
-        st.caption(picture_blurbs.get(st.session_state.picture_mode, ""))
-        st.selectbox("Length", [row[0] for row in CLIPS], format_func=lambda item: dict(CLIPS)[item], key="clip")
-        st.selectbox("Winamp overlay", list(dict(VISUALS)), format_func=lambda item: dict(VISUALS)[item], key="visual")
-        st.slider("Overlay strength", 0, 100, key="visual_amount")
-        st.selectbox("Picture effect", list(dict(TRIPS)), format_func=lambda item: dict(TRIPS)[item], key="trip")
-        st.slider("Effect speed", 0, 100, key="trip_speed")
         st.selectbox(
             "Sensory level",
             [row[0] for row in SENSORY],
@@ -1130,6 +1120,16 @@ def main() -> None:
             "Levels 2–5 replace those with soft field, pulse, patterns, and noise. "
             "Level 6 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
         )
+        st.selectbox("Music style", list(genres), format_func=lambda item: genres[item], key="genre")
+        st.text_input("Or type one", max_chars=40, placeholder="klezmer, piano…", key="custom")
+        st.selectbox("Soundtrack", list(dict(SOUNDTRACKS)), format_func=lambda item: dict(SOUNDTRACKS)[item], key="soundtrack")
+        st.selectbox("Picture", list(picture_names), format_func=lambda item: picture_names[item], key="picture_mode")
+        st.caption(picture_blurbs.get(st.session_state.picture_mode, ""))
+        st.selectbox("Length", [row[0] for row in CLIPS], format_func=lambda item: dict(CLIPS)[item], key="clip")
+        st.selectbox("Winamp overlay", list(dict(VISUALS)), format_func=lambda item: dict(VISUALS)[item], key="visual")
+        st.slider("Overlay strength", 0, 100, key="visual_amount")
+        st.selectbox("Picture effect", list(dict(TRIPS)), format_func=lambda item: dict(TRIPS)[item], key="trip")
+        st.slider("Effect speed", 0, 100, key="trip_speed")
         st.slider("Music", 0, 100, key="music_volume")
         st.slider("Picture sound", 0, 100, key="picture_volume")
         st.checkbox("Next picture when the clip ends", key="auto_video")
