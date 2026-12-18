@@ -92,8 +92,10 @@ def ensure_state() -> None:
         or "audio_sources" not in st.session_state
         or generation < catalog.VIDEO_CATALOG
     ):
-        videos = list(st.session_state.get("video_sources") or [])
-        audios = list(st.session_state.get("audio_sources") or [])
+        # Rebuild from current defaults so sources turned off by default
+        # (like NASA) leave existing sessions too. Still selectable in Sources.
+        videos = []
+        audios = []
         for row in sources:
             if not row.get("default_on"):
                 continue
@@ -107,7 +109,7 @@ def ensure_state() -> None:
         "genre": "electronic",
         "custom": "",
         "picture_mode": "mix",
-        "clip": 60,
+        "clip": 180,
         "soundtrack": "free",
         "visual": "corona",
         "visual_amount": 100,

@@ -176,7 +176,7 @@ PICTURES = [
 ]
 
 # Bump this when new free sources should turn on for an existing setup.
-VIDEO_CATALOG = 3
+VIDEO_CATALOG = 4
 
 SOURCES = [
     {
@@ -239,7 +239,7 @@ SOURCES = [
         "tier": "free",
         "label": "NASA",
         "blurb": "Public-domain space, earth, and aircraft footage.",
-        "default_on": True,
+        "default_on": False,
         "selectable": True,
     },
     {
