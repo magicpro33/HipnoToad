@@ -111,11 +111,12 @@ def ensure_state() -> None:
         "picture_mode": "mix",
         "clip": 180,
         "soundtrack": "free",
-        "visual": "corona",
+        "visual": "off",
         "visual_amount": 100,
-        "trip": "trip",
+        "trip": "off",
         "trip_speed": 44,
         "sensory_level": 1,
+        "sensory_show_video": False,
         "risk_accepted": False,
         "risk_declined": False,
         "music_volume": 85,
@@ -1138,9 +1139,10 @@ def main() -> None:
             format_func=lambda item: dict(SENSORY)[item],
             key="sensory_level",
         )
+        st.checkbox("Show picture with sensory", key="sensory_show_video")
         st.caption(
-            "Level 1 uses the Winamp overlay and picture effect. "
-            "Levels 2–5 replace those with soft field, pulse, patterns, and noise. "
+            "Winamp overlay and picture effect default off; turn them on for Level 1 and Levels 2–4. "
+            "Levels 2–5 add soft field, pulse, patterns, and noise. "
             "Level 6 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
         )
         st.selectbox("Music style", list(genres), format_func=lambda item: genres[item], key="genre")
@@ -1250,6 +1252,7 @@ def main() -> None:
             trip=st.session_state.trip,
             tripSpeed=float(st.session_state.trip_speed) / 100.0,
             sensoryLevel=int(st.session_state.sensory_level or 1),
+            sensoryShowVideo=bool(st.session_state.sensory_show_video),
             riskAccepted=bool(st.session_state.risk_accepted),
             musicVolume=float(st.session_state.music_volume) / 100.0,
             pictureVolume=float(st.session_state.picture_volume) / 100.0,

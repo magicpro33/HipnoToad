@@ -643,17 +643,25 @@
     if (pausedLabel) pausedLabel.hidden = false;
   }
 
-  function sensoryActiveNow() {
-    const n = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
-    return n >= 2;
+  function sensoryLevelNow() {
+    return Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
+  }
+
+  function sensoryBlocksFx() {
+    // Levels 5–6 keep the dedicated sensory look; 2–4 allow Winamp + trip.
+    return sensoryLevelNow() >= 5;
+  }
+
+  function sensoryHidesPicture() {
+    return sensoryLevelNow() >= 2 && !args.sensoryShowVideo;
   }
 
   function thaw() {
     if (pausedLabel) pausedLabel.hidden = true;
     if (window.Visuals) Visuals.setFrozen(false);
-    if (window.Trip) Trip.setSpeed(held || sensoryActiveNow() ? 0 : tripSpeed());
+    if (window.Trip) Trip.setSpeed(held || sensoryBlocksFx() ? 0 : tripSpeed());
     if (window.Sensory) Sensory.setFrozen(false);
-    if ((args.pictureMode || "") === "generated" && window.Generated && !sensoryActiveNow()) {
+    if ((args.pictureMode || "") === "generated" && window.Generated && !sensoryHidesPicture()) {
       Generated.attach();
       Generated.start();
     }
@@ -706,16 +714,16 @@
     const videoStale = playedAhead && leftVideoId && args.video && String(args.video.id) === String(leftVideoId);
     const audioStale = playedAudioAhead && leftAudioId && args.audio && String(args.audio.id) === String(leftAudioId);
     const sensoryLevel = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
-    const sensoryActive = sensoryLevel >= 2;
+    const blockFx = sensoryLevel >= 5;
+    const showVideo = Boolean(args.sensoryShowVideo);
+    document.body.classList.toggle("sensory-video", sensoryLevel >= 2 && showVideo);
     if (window.Visuals) {
-      // Winamp overlays belong to Level 1 only.
-      Visuals.setMode(sensoryActive ? "off" : (args.visual || "off"));
+      Visuals.setMode(blockFx ? "off" : (args.visual || "off"));
       Visuals.setAmount(args.visualAmount == null ? 0.4 : args.visualAmount);
     }
     if (window.Trip) {
-      // Picture trip effects belong to Level 1 only.
-      Trip.setMode(sensoryActive ? "off" : (args.trip || "off"));
-      Trip.setSpeed(held || sensoryActive ? 0 : tripSpeed());
+      Trip.setMode(blockFx ? "off" : (args.trip || "off"));
+      Trip.setSpeed(held || blockFx ? 0 : tripSpeed());
     }
     if (window.Sensory) {
       Sensory.setLevel(sensoryLevel);

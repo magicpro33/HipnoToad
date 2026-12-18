@@ -300,12 +300,13 @@ const Sensory = (() => {
     const hz = 10;
     const phase = (now / 1000) * hz;
     const on = (phase % 1) < 0.3;
+    const withVideo = document.body.classList.contains("sensory-video");
     ctx.globalCompositeOperation = "source-over";
     if (on) {
-      ctx.fillStyle = "#f6e7c8";
+      ctx.fillStyle = withVideo ? "rgba(246, 231, 200, 0.55)" : "#f6e7c8";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     } else {
-      ctx.fillStyle = "#050403";
+      ctx.fillStyle = withVideo ? "rgba(5, 4, 3, 0.5)" : "#050403";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
   }

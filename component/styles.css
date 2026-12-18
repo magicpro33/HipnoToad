@@ -128,7 +128,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 4;
+  z-index: 5;
   pointer-events: none;
   background: transparent;
 }
@@ -138,19 +138,34 @@ button:disabled { opacity: 0.45; cursor: default; }
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 5;
+  z-index: 3;
   pointer-events: none;
   background: transparent;
 }
 
 #sensory[hidden] { display: none !important; }
 
-/* Levels 2–6 replace the Level 1 picture stack; hide trip/overlays/video. */
+/* Levels 2–6 hide the picture unless “Show picture with sensory” is on.
+   Winamp overlays sit above the sensory field; trip runs on the video. */
 body.sensory-on #stage video,
 body.sensory-on #generated,
-body.sensory-on #poster,
-body.sensory-on #visuals,
-body.sensory-on #trip-screen {
+body.sensory-on #poster {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+body.sensory-on.sensory-video #stage video,
+body.sensory-on.sensory-video #generated {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+body.sensory-on.sensory-video #sensory {
+  opacity: 0.72;
+}
+
+body.sensory-dream:not(.sensory-video) #visuals,
+body.sensory-dream:not(.sensory-video) #trip-screen {
   opacity: 0 !important;
   visibility: hidden !important;
 }
