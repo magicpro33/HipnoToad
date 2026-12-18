@@ -115,6 +115,7 @@ def ensure_state() -> None:
         "visual_amount": 100,
         "trip": "trip",
         "trip_speed": 44,
+        "trip_colorize_bw": True,
         "sensory_level": 1,
         "sensory_show_video": False,
         "risk_accepted": False,
@@ -1177,6 +1178,11 @@ def main() -> None:
         st.slider("Overlay strength", 0, 100, key="visual_amount")
         st.selectbox("Picture effect", list(dict(TRIPS)), format_func=lambda item: dict(TRIPS)[item], key="trip")
         st.slider("Effect speed", 0, 100, key="trip_speed")
+        st.checkbox(
+            "Colorize black-and-white clips",
+            key="trip_colorize_bw",
+            help="Adds a sepia base so hue effects show on grayscale film.",
+        )
         st.slider("Music", 0, 100, key="music_volume")
         st.slider("Picture sound", 0, 100, key="picture_volume")
         st.checkbox("Next picture when the clip ends", key="auto_video")
@@ -1273,6 +1279,7 @@ def main() -> None:
             visualAmount=float(st.session_state.visual_amount) / 100.0,
             trip=st.session_state.trip,
             tripSpeed=float(st.session_state.trip_speed) / 100.0,
+            tripColorizeBw=bool(st.session_state.trip_colorize_bw),
             sensoryLevel=int(st.session_state.sensory_level or 1),
             sensoryShowVideo=bool(st.session_state.sensory_show_video),
             riskAccepted=bool(st.session_state.risk_accepted),

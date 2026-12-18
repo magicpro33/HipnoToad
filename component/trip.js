@@ -3,6 +3,7 @@
   const MODES = ["off", "hue", "melt", "warp", "trip", "neon", "invert", "prism", "kaleido", "bloom"];
   let mode = "off";
   let speed = 0.4;
+  let colorizeBw = true;
   let phase = 0;
   let last = 0;
   let timer = 0;
@@ -53,14 +54,17 @@
     if (invert) parts.push("invert(" + invert.toFixed(2) + ")");
     if (colored || mode === "invert") {
       // Black-and-white film has no chroma, so hue-rotate alone does nothing.
-      // Sepia first injects color; hue-rotate then sweeps it. Color clips still
-      // read as psychedelic — just a warmer base before the sweep.
-      if (mode === "trip" || mode === "neon" || mode === "prism" || mode === "melt") {
-        parts.push("sepia(1)");
-      } else if (mode === "hue" || mode === "kaleido" || mode === "bloom" || mode === "invert") {
-        parts.push("sepia(0.7)");
+      // Optional sepia injects color first; hue-rotate then sweeps it.
+      if (colorizeBw) {
+        if (mode === "trip" || mode === "neon" || mode === "prism" || mode === "melt") {
+          parts.push("sepia(1)");
+        } else if (mode === "hue" || mode === "kaleido" || mode === "bloom" || mode === "invert") {
+          parts.push("sepia(0.7)");
+        }
+        parts.push("saturate(" + Math.max(sat, mode === "trip" ? 2.8 : sat).toFixed(2) + ")");
+      } else {
+        parts.push("saturate(" + sat.toFixed(2) + ")");
       }
-      parts.push("saturate(" + Math.max(sat, mode === "trip" ? 2.8 : sat).toFixed(2) + ")");
       parts.push("hue-rotate(" + hue.toFixed(1) + "deg)");
       parts.push("contrast(" + contrast.toFixed(2) + ")");
       parts.push("brightness(" + bright.toFixed(2) + ")");
@@ -243,6 +247,12 @@
       const wasStill = speed <= 0;
       speed = next;
       if (mode !== "off" && wasStill && speed > 0) apply();
+    },
+    setColorizeBw(value) {
+      const next = Boolean(value);
+      if (next === colorizeBw) return;
+      colorizeBw = next;
+      apply();
     },
   };
 })();

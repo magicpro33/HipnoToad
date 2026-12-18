@@ -723,6 +723,9 @@
     if (window.Trip) {
       Trip.setMode(blockFx ? "off" : (args.trip || "off"));
       Trip.setSpeed(held || blockFx ? 0 : tripSpeed());
+      if (typeof Trip.setColorizeBw === "function") {
+        Trip.setColorizeBw(args.tripColorizeBw !== false);
+      }
     }
     if (window.Sensory) {
       Sensory.setShowVideo(showVideo);
