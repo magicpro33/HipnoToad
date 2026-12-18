@@ -11,6 +11,7 @@ const Sensory = (() => {
   };
 
   let level = 1;
+  let showVideo = false;
   let canvas = null;
   let ctx = null;
   let loopOn = false;
@@ -189,20 +190,35 @@ const Sensory = (() => {
     else startNoise("off");
   }
 
+  function syncBodyClasses() {
+    document.body.classList.toggle("sensory-on", level >= 2);
+    document.body.classList.toggle("sensory-dream", level >= 6);
+    document.body.classList.toggle("sensory-video", level >= 2 && showVideo);
+  }
+
+  function setShowVideo(value) {
+    showVideo = Boolean(value);
+    syncBodyClasses();
+  }
+
   function setLevel(next) {
     const n = Math.max(1, Math.min(6, Math.round(Number(next) || 1)));
     const changed = n !== level;
     level = n;
     if (!ensureCanvas()) return;
     canvas.hidden = level < 2;
-    document.body.classList.toggle("sensory-on", level >= 2);
-    document.body.classList.toggle("sensory-dream", level >= 6);
+    syncBodyClasses();
     if (changed || !noiseNode) syncBed();
     if (level >= 2) start();
     else {
       stopNoise();
       if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
+  }
+
+  function mix(base) {
+    // When the picture stays visible, keep the field as a light wash.
+    return showVideo ? base * 0.34 : base;
   }
 
   function setFrozen(value) {
@@ -236,10 +252,13 @@ const Sensory = (() => {
     const warm = 0.45 + 0.12 * Math.sin(now * 0.00015);
     hue = (28 + now * 0.004) % 360;
     const light = level >= 3 ? 0.42 + 0.16 * breathe : 0.5;
+    const a0 = mix(0.92 * light);
+    const a1 = mix(0.75 * light);
+    const a2 = mix(0.88 + 0.08 * (1 - light));
     const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    grad.addColorStop(0, "hsla(" + hue.toFixed(1) + ", 42%, " + (58 + warm * 10).toFixed(1) + "%, " + (0.92 * light).toFixed(3) + ")");
-    grad.addColorStop(0.55, "hsla(" + ((hue + 40) % 360).toFixed(1) + ", 28%, 28%, " + (0.75 * light).toFixed(3) + ")");
-    grad.addColorStop(1, "rgba(8, 6, 4, " + (0.88 + 0.08 * (1 - light)).toFixed(3) + ")");
+    grad.addColorStop(0, "hsla(" + hue.toFixed(1) + ", 42%, " + (58 + warm * 10).toFixed(1) + "%, " + a0.toFixed(3) + ")");
+    grad.addColorStop(0.55, "hsla(" + ((hue + 40) % 360).toFixed(1) + ", 28%, 28%, " + a1.toFixed(3) + ")");
+    grad.addColorStop(1, "rgba(8, 6, 4, " + a2.toFixed(3) + ")");
     ctx.globalCompositeOperation = "source-over";
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
@@ -247,7 +266,7 @@ const Sensory = (() => {
 
   function drawPulseVeil(breathe) {
     // Soft luminance breathe under 2 Hz — not a hard strobe.
-    const alpha = 0.08 + 0.18 * ((breathe + 1) * 0.5);
+    const alpha = mix(0.08 + 0.18 * ((breathe + 1) * 0.5));
     ctx.fillStyle = "rgba(255, 236, 200, " + alpha.toFixed(3) + ")";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
@@ -259,7 +278,7 @@ const Sensory = (() => {
     const cy = h * 0.48;
     const energy = 0.35 + 0.25 * ((breathe + 1) * 0.5);
     ctx.save();
-    ctx.globalAlpha = 0.22 + 0.12 * energy;
+    ctx.globalAlpha = mix(0.22 + 0.12 * energy);
     ctx.translate(cx, cy);
     ctx.rotate(now * 0.00008);
     const rings = 9;
@@ -283,7 +302,7 @@ const Sensory = (() => {
     }
     // Soft lattice
     ctx.rotate(-now * 0.00005);
-    ctx.globalAlpha = 0.12;
+    ctx.globalAlpha = mix(0.12);
     const step = Math.max(28, Math.min(w, h) / 18);
     ctx.strokeStyle = "rgba(226, 160, 74, 0.55)";
     for (let x = -w; x < w; x += step) {
@@ -300,13 +319,12 @@ const Sensory = (() => {
     const hz = 10;
     const phase = (now / 1000) * hz;
     const on = (phase % 1) < 0.3;
-    const withVideo = document.body.classList.contains("sensory-video");
     ctx.globalCompositeOperation = "source-over";
     if (on) {
-      ctx.fillStyle = withVideo ? "rgba(246, 231, 200, 0.55)" : "#f6e7c8";
+      ctx.fillStyle = showVideo ? "rgba(246, 231, 200, 0.28)" : "#f6e7c8";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     } else {
-      ctx.fillStyle = withVideo ? "rgba(5, 4, 3, 0.5)" : "#050403";
+      ctx.fillStyle = showVideo ? "rgba(5, 4, 3, 0.22)" : "#050403";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
   }
@@ -333,6 +351,7 @@ const Sensory = (() => {
   return {
     LEVELS: LEVELS,
     setLevel: setLevel,
+    setShowVideo: setShowVideo,
     setFrozen: setFrozen,
     wake: wake,
     musicScale: musicScale,

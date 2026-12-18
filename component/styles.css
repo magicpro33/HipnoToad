@@ -154,14 +154,24 @@ body.sensory-on #poster {
   visibility: hidden !important;
 }
 
-body.sensory-on.sensory-video #stage video,
+body.sensory-on.sensory-video #stage video:not(.back),
 body.sensory-on.sensory-video #generated {
   opacity: 1 !important;
   visibility: visible !important;
 }
 
+body.sensory-on.sensory-video #stage video.nofeed:not(.back) {
+  visibility: visible !important;
+}
+
+body.sensory-on.sensory-video #stage video.back {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
 body.sensory-on.sensory-video #sensory {
-  opacity: 0.72;
+  /* Drawing already uses a light wash; keep the canvas fully in the stack. */
+  opacity: 1;
 }
 
 body.sensory-dream:not(.sensory-video) #visuals,

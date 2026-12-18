@@ -716,7 +716,6 @@
     const sensoryLevel = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
     const blockFx = sensoryLevel >= 5;
     const showVideo = Boolean(args.sensoryShowVideo);
-    document.body.classList.toggle("sensory-video", sensoryLevel >= 2 && showVideo);
     if (window.Visuals) {
       Visuals.setMode(blockFx ? "off" : (args.visual || "off"));
       Visuals.setAmount(args.visualAmount == null ? 0.4 : args.visualAmount);
@@ -726,6 +725,7 @@
       Trip.setSpeed(held || blockFx ? 0 : tripSpeed());
     }
     if (window.Sensory) {
+      Sensory.setShowVideo(showVideo);
       Sensory.setLevel(sensoryLevel);
       Sensory.setFrozen(held);
     }
