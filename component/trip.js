@@ -52,8 +52,16 @@
     const parts = [];
     if (invert) parts.push("invert(" + invert.toFixed(2) + ")");
     if (colored || mode === "invert") {
+      // Black-and-white film has no chroma, so hue-rotate alone does nothing.
+      // Sepia first injects color; hue-rotate then sweeps it. Color clips still
+      // read as psychedelic — just a warmer base before the sweep.
+      if (mode === "trip" || mode === "neon" || mode === "prism" || mode === "melt") {
+        parts.push("sepia(1)");
+      } else if (mode === "hue" || mode === "kaleido" || mode === "bloom" || mode === "invert") {
+        parts.push("sepia(0.7)");
+      }
+      parts.push("saturate(" + Math.max(sat, mode === "trip" ? 2.8 : sat).toFixed(2) + ")");
       parts.push("hue-rotate(" + hue.toFixed(1) + "deg)");
-      parts.push("saturate(" + sat.toFixed(2) + ")");
       parts.push("contrast(" + contrast.toFixed(2) + ")");
       parts.push("brightness(" + bright.toFixed(2) + ")");
     }

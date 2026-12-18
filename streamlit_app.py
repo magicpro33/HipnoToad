@@ -111,7 +111,7 @@ def ensure_state() -> None:
         "picture_mode": "mix",
         "clip": 180,
         "soundtrack": "free",
-        "visual": "off",
+        "visual": "corona",
         "visual_amount": 100,
         "trip": "trip",
         "trip_speed": 44,
@@ -158,6 +158,11 @@ def ensure_state() -> None:
         if st.session_state.get("trip") in (None, "", "off"):
             st.session_state.trip = "trip"
         st.session_state.trip_default_v2 = True
+    if not st.session_state.get("visual_default_corona"):
+        # Level 1 default Winamp overlay is Supernova.
+        if st.session_state.get("visual") in (None, "", "off"):
+            st.session_state.visual = "corona"
+        st.session_state.visual_default_corona = True
     if "accounts_ready" not in st.session_state:
         cfg = catalog.load_config()
         st.session_state.form_pexels = cfg.get("pexels_key") or ""
