@@ -1,13 +1,11 @@
-/* Sensory lab: Ganzfeld, soft pulse, Klüver morph, noise beds, closed-eye flicker.
-   Levels stack: 1 = current player only; 2–6 add phases from the research plan. */
+/* Sensory lab: pattern morph, pareidolic noise, closed-eye flicker.
+   Levels: 1 = current player only; 2–4 add the sensory stack. */
 const Sensory = (() => {
   const LEVELS = {
     1: "current",
-    2: "ganzfeld",
-    3: "pulse",
-    4: "pattern",
-    5: "pareidolia",
-    6: "dreamachine",
+    2: "pattern",
+    3: "pareidolia",
+    4: "dreamachine",
   };
 
   let level = 1;
@@ -95,10 +93,8 @@ const Sensory = (() => {
           last = (last + 0.02 * white) / 1.02;
           data[i] = last * 3.5;
         } else if (kind === "speech") {
-          // Emphasize speech-ish mid band via cheap shaping; filter does the rest.
           data[i] = white * (0.55 + 0.45 * Math.sin(i * 0.0017));
         } else {
-          // Approximate pink: leaky integrator on white.
           last = 0.98 * last + 0.02 * white;
           data[i] = (white * 0.3 + last) * 0.9;
         }
@@ -136,17 +132,13 @@ const Sensory = (() => {
       noiseFilter.type = "lowpass";
       noiseFilter.frequency.value = 320;
       noiseGain.gain.value = 0.28;
-    } else if (kind === "pink") {
-      noiseFilter.type = "lowpass";
-      noiseFilter.frequency.value = 1200;
-      noiseGain.gain.value = 0.2;
-    } else if (kind === "speech" || kind === "phantom") {
+    } else if (kind === "phantom") {
       noiseFilter.type = "bandpass";
       noiseFilter.frequency.value = 1400;
       noiseFilter.Q.value = 0.9;
-      noiseGain.gain.value = kind === "phantom" ? 0.12 : 0.18;
+      noiseGain.gain.value = 0.12;
     }
-    const buffer = makeNoiseBuffer(kind === "brown" ? "brown" : kind === "speech" || kind === "phantom" ? "speech" : "pink");
+    const buffer = makeNoiseBuffer(kind === "brown" ? "brown" : "speech");
     if (!buffer) return;
     const src = ctxA.createBufferSource();
     src.buffer = buffer;
@@ -182,17 +174,16 @@ const Sensory = (() => {
     }
   }
 
-  // Audio beds by level only:
-  // 2–4 brown (multimodal Ganzfeld), 5 phantom/speech, 6 silent (flicker only).
+  // L2 brown (field + patterns), L3 phantom/speech, L4 silent flicker.
   function syncBed() {
-    if (level === 5) startNoise("phantom");
-    else if (level >= 2 && level <= 4) startNoise("brown");
+    if (level === 3) startNoise("phantom");
+    else if (level === 2) startNoise("brown");
     else startNoise("off");
   }
 
   function syncBodyClasses() {
     document.body.classList.toggle("sensory-on", level >= 2);
-    document.body.classList.toggle("sensory-dream", level >= 6);
+    document.body.classList.toggle("sensory-dream", level >= 4);
     document.body.classList.toggle("sensory-video", level >= 2 && showVideo);
   }
 
@@ -202,7 +193,7 @@ const Sensory = (() => {
   }
 
   function setLevel(next) {
-    const n = Math.max(1, Math.min(6, Math.round(Number(next) || 1)));
+    const n = Math.max(1, Math.min(4, Math.round(Number(next) || 1)));
     const changed = n !== level;
     level = n;
     if (!ensureCanvas()) return;
@@ -217,14 +208,13 @@ const Sensory = (() => {
   }
 
   function mix(base) {
-    // When the picture stays visible, keep the field as a light wash.
     return showVideo ? base * 0.34 : base;
   }
 
   function setFrozen(value) {
     frozen = Boolean(value);
     if (!masterGain || !audioCtx) return;
-    if (frozen || level < 2 || level === 6) {
+    if (frozen || level < 2 || level === 4) {
       masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
     } else {
       masterGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.08);
@@ -236,7 +226,7 @@ const Sensory = (() => {
   }
 
   function musicScale() {
-    if (frozen || level < 2 || level === 6) return 1;
+    if (frozen || level < 2 || level === 4) return 1;
     return musicDuck;
   }
 
@@ -251,7 +241,7 @@ const Sensory = (() => {
     const h = canvas.height;
     const warm = 0.45 + 0.12 * Math.sin(now * 0.00015);
     hue = (28 + now * 0.004) % 360;
-    const light = level >= 3 ? 0.42 + 0.16 * breathe : 0.5;
+    const light = 0.42 + 0.16 * breathe;
     const a0 = mix(0.92 * light);
     const a1 = mix(0.75 * light);
     const a2 = mix(0.88 + 0.08 * (1 - light));
@@ -265,7 +255,6 @@ const Sensory = (() => {
   }
 
   function drawPulseVeil(breathe) {
-    // Soft luminance breathe under 2 Hz — not a hard strobe.
     const alpha = mix(0.08 + 0.18 * ((breathe + 1) * 0.5));
     ctx.fillStyle = "rgba(255, 236, 200, " + alpha.toFixed(3) + ")";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -300,7 +289,6 @@ const Sensory = (() => {
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-    // Soft lattice
     ctx.rotate(-now * 0.00005);
     ctx.globalAlpha = mix(0.12);
     const step = Math.max(28, Math.min(w, h) / 18);
@@ -315,7 +303,6 @@ const Sensory = (() => {
   }
 
   function drawDreamachine(now) {
-    // ~10 Hz rhythmic full-field pulse (research peak). Closed-eye use.
     const hz = 10;
     const phase = (now / 1000) * hz;
     const on = (phase % 1) < 0.3;
@@ -334,18 +321,17 @@ const Sensory = (() => {
     requestAnimationFrame(frame);
     if (frozen || level < 2 || !ensureCanvas()) return;
     sizeCanvas();
-    // Soft pulse target ≈ 1.4 Hz (under seizure flash guidance for default modes).
     const breathe = Math.sin((now - t0) * 0.001 * Math.PI * 2 * 1.4);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Each level draws only what it needs (plus lower sensory layers 2–5).
-    if (level === 6) {
+    if (level === 4) {
       drawDreamachine(now);
       return;
     }
-    if (level >= 2) drawGanzfeld(now, breathe);
-    if (level >= 3) drawPulseVeil(breathe);
-    if (level >= 4) drawPatterns(now, breathe);
+    // Levels 2–3: field + pulse + patterns.
+    drawGanzfeld(now, breathe);
+    drawPulseVeil(breathe);
+    drawPatterns(now, breathe);
   }
 
   return {

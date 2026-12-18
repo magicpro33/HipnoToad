@@ -644,12 +644,12 @@
   }
 
   function sensoryLevelNow() {
-    return Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
+    return Math.max(1, Math.min(4, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
   }
 
   function sensoryBlocksFx() {
-    // Levels 5–6 keep the dedicated sensory look; 2–4 allow Winamp + trip.
-    return sensoryLevelNow() >= 5;
+    // Last level (closed-eye flicker) keeps a dedicated look; 1–3 allow Winamp + trip.
+    return sensoryLevelNow() >= 4;
   }
 
   function sensoryHidesPicture() {
@@ -713,8 +713,8 @@
     }
     const videoStale = playedAhead && leftVideoId && args.video && String(args.video.id) === String(leftVideoId);
     const audioStale = playedAudioAhead && leftAudioId && args.audio && String(args.audio.id) === String(leftAudioId);
-    const sensoryLevel = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
-    const blockFx = sensoryLevel >= 5;
+    const sensoryLevel = Math.max(1, Math.min(4, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
+    const blockFx = sensoryLevel >= 4;
     const showVideo = Boolean(args.sensoryShowVideo);
     if (window.Visuals) {
       Visuals.setMode(blockFx ? "off" : (args.visual || "off"));

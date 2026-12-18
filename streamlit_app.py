@@ -55,12 +55,12 @@ TRIPS = [
 ]
 SENSORY = [
     (1, "Level 1 — Current vibe"),
-    (2, "Level 2 — Soft field (Ganzfeld)"),
-    (3, "Level 3 — Soft pulse"),
-    (4, "Level 4 — Pattern morph"),
-    (5, "Level 5 — Pareidolic sound"),
-    (6, "Level 6 — Closed-eye flicker"),
+    (2, "Level 2 — Pattern morph"),
+    (3, "Level 3 — Pareidolic sound"),
+    (4, "Level 4 — Closed-eye flicker"),
 ]
+# Older builds used 6 levels (soft field / soft pulse). Map them onto the new set.
+SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
 CLIPS = [
     (60, "1 min clips"),
     (180, "3 min clips"),
@@ -113,7 +113,7 @@ def ensure_state() -> None:
         "soundtrack": "free",
         "visual": "off",
         "visual_amount": 100,
-        "trip": "off",
+        "trip": "trip",
         "trip_speed": 44,
         "sensory_level": 1,
         "sensory_show_video": False,
@@ -141,6 +141,16 @@ def ensure_state() -> None:
     for key, value in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = value
+    try:
+        level = int(st.session_state.get("sensory_level") or 1)
+    except (TypeError, ValueError):
+        level = 1
+    st.session_state.sensory_level = SENSORY_LEVEL_REMAP.get(level, 1)
+    if not st.session_state.get("trip_default_v2"):
+        # Psychedelic is the default for Levels 1–3 after the sensory menu shrink.
+        if st.session_state.get("trip") in (None, "", "off"):
+            st.session_state.trip = "trip"
+        st.session_state.trip_default_v2 = True
     if "accounts_ready" not in st.session_state:
         cfg = catalog.load_config()
         st.session_state.form_pexels = cfg.get("pexels_key") or ""
@@ -1141,9 +1151,9 @@ def main() -> None:
         )
         st.checkbox("Show picture with sensory", key="sensory_show_video")
         st.caption(
-            "Winamp overlay and picture effect default off; turn them on for Level 1 and Levels 2–4. "
-            "Levels 2–5 add soft field, pulse, patterns, and noise. "
-            "Level 6 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
+            "Psychedelic picture effect is on by default for Levels 1–3. "
+            "Levels 2–3 add pattern morph, noise, and pareidolic sound. "
+            "Level 4 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
         )
         st.selectbox("Music style", list(genres), format_func=lambda item: genres[item], key="genre")
         st.text_input("Or type one", max_chars=40, placeholder="klezmer, piano…", key="custom")
