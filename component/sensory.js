@@ -427,7 +427,7 @@ const Sensory = (() => {
 
   function resetGhosts() {
     ghosts.length = 0;
-    const kinds = ["smoke", "ring", "spiral", "veil", "orb"];
+    const kinds = ["smoke", "veil", "orb"];
     for (let i = 0; i < 24; i += 1) {
       ghosts.push({
         kind: kinds[i % kinds.length],
@@ -445,34 +445,6 @@ const Sensory = (() => {
   }
 
   function drawPhospheneShape(ghost, rx, ry, film, alpha, t) {
-    if (ghost.kind === "ring") {
-      ctx.filter = "none";
-      ctx.lineWidth = 1.4;
-      for (let ring = 0; ring < 3; ring += 1) {
-        ctx.beginPath();
-        ctx.strokeStyle = slickColor(film + ring * 0.08, alpha * (0.7 - ring * 0.15));
-        ctx.ellipse(0, 0, rx * (0.7 + ring * 0.28), ry * (0.7 + ring * 0.28), ghost.rot, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      return;
-    }
-    if (ghost.kind === "spiral") {
-      ctx.filter = "none";
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      for (let step = 0; step < 28; step += 1) {
-        const u = step / 27;
-        const angle = ghost.rot + u * Math.PI * 3.2 + t;
-        const radius = rx * (0.15 + u * 0.9);
-        const px = Math.cos(angle) * radius;
-        const py = Math.sin(angle) * radius * (ry / Math.max(rx, 1));
-        if (step === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.strokeStyle = slickColor(film + 0.2, alpha * 0.8);
-      ctx.stroke();
-      return;
-    }
     if (ghost.kind === "veil") {
       ctx.filter = "blur(8px)";
       const veil = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.4);
