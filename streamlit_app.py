@@ -55,23 +55,27 @@ TRIPS = [
 ]
 SENSORY = [
     (1, "Level 1 — Current vibe"),
-    (2, "Level 2 — Smoke and fractals"),
-    (3, "Level 3 — Pattern morph"),
-    (4, "Level 4 — Pareidolic sound"),
-    (5, "Level 5 — Closed-eye flicker"),
+    (2, "Level 2 — Fractals"),
+    (3, "Level 3 — Smoke"),
+    (4, "Level 4 — Pattern morph"),
+    (5, "Level 5 — Pareidolic sound"),
+    (6, "Level 6 — Closed-eye flicker"),
 ]
 # Winamp overlay and picture effect restored whenever that sensory level is selected.
 SENSORY_PRESETS = {
     1: {"visual": "corona", "trip": "trip"},
     2: {"visual": "off", "trip": "off"},
-    3: {"visual": "off", "trip": "trip"},
+    3: {"visual": "off", "trip": "off"},
     4: {"visual": "off", "trip": "trip"},
-    5: {"visual": "off", "trip": "off"},
+    5: {"visual": "off", "trip": "trip"},
+    6: {"visual": "off", "trip": "off"},
 }
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
 # After the 4-level set, insert smoke/fractals as level 2 and shift later levels up.
 SENSORY_LEVEL_SHIFT = {1: 1, 2: 3, 3: 4, 4: 5}
+# Split Fractals and Smoke: keep level 2, insert Smoke as 3, shift later levels up.
+SENSORY_LEVEL_SMOKE = {1: 1, 2: 2, 3: 4, 4: 5, 5: 6}
 CLIPS = [
     (60, "1 min clips"),
     (180, "3 min clips"),
@@ -167,6 +171,9 @@ def ensure_state() -> None:
     if not st.session_state.get("sensory_levels_v3"):
         level = SENSORY_LEVEL_SHIFT.get(level, 1)
         st.session_state.sensory_levels_v3 = True
+    if not st.session_state.get("sensory_levels_v4"):
+        level = SENSORY_LEVEL_SMOKE.get(level, 1)
+        st.session_state.sensory_levels_v4 = True
     if level not in dict(SENSORY):
         level = 1
     st.session_state.sensory_level = level
@@ -1230,8 +1237,8 @@ def main() -> None:
             st.session_state.sensory_video_opacity_saved = int(st.session_state.sensory_video_opacity)
         st.caption(
             "Each sensory level loads its own Winamp and picture-effect defaults. "
-            "Level 1 starts with Supernova and Psychedelic. Level 2 starts with both off. "
-            "Levels 3–4 start with Psychedelic. Level 5 is flicker only (~10 Hz)."
+            "Level 1 starts with Supernova and Psychedelic. Levels 2–3 start with both off. "
+            "Levels 4–5 start with Psychedelic. Level 6 is flicker only (~10 Hz)."
         )
 
         with st.expander("Video", expanded=False):

@@ -1,12 +1,13 @@
-/* Sensory lab: smoke and fractals, pattern morph, pareidolic noise, closed-eye flicker.
-   Levels: 1 = current player only; 2–5 add the sensory stack. */
+/* Sensory lab: fractals, ghost smoke, pattern morph, pareidolic noise, closed-eye flicker.
+   Levels: 1 = current player only; 2–6 add the sensory stack. */
 const Sensory = (() => {
   const LEVELS = {
     1: "current",
-    2: "smoke",
-    3: "pattern",
-    4: "pareidolia",
-    5: "dreamachine",
+    2: "fractals",
+    3: "smoke",
+    4: "pattern",
+    5: "pareidolia",
+    6: "dreamachine",
   };
 
   let level = 1;
@@ -27,6 +28,8 @@ const Sensory = (() => {
   let musicDuck = 1;
   let t0 = performance.now();
   let hue = 28;
+  const ghosts = [];
+  let ghostClock = 0;
 
   function node(id) {
     return document.getElementById(id);
@@ -175,16 +178,16 @@ const Sensory = (() => {
     }
   }
 
-  // L3 brown (field + patterns), L4 phantom/speech, L2 and L5 silent.
+  // L4 brown (field + patterns), L5 phantom/speech, L2, L3, and L6 silent.
   function syncBed() {
-    if (level === 4) startNoise("phantom");
-    else if (level === 3) startNoise("brown");
+    if (level === 5) startNoise("phantom");
+    else if (level === 4) startNoise("brown");
     else startNoise("off");
   }
 
   function syncBodyClasses() {
     document.body.classList.toggle("sensory-on", level >= 2);
-    document.body.classList.toggle("sensory-dream", level >= 5);
+    document.body.classList.toggle("sensory-dream", level >= 6);
     document.body.classList.toggle("sensory-video", level >= 2 && showVideo);
   }
 
@@ -194,7 +197,7 @@ const Sensory = (() => {
   }
 
   function setLevel(next) {
-    const n = Math.max(1, Math.min(5, Math.round(Number(next) || 1)));
+    const n = Math.max(1, Math.min(6, Math.round(Number(next) || 1)));
     const changed = n !== level;
     level = n;
     if (!ensureCanvas()) return;
@@ -215,7 +218,7 @@ const Sensory = (() => {
   function setFrozen(value) {
     frozen = Boolean(value);
     if (!masterGain || !audioCtx) return;
-    if (frozen || level < 3 || level === 5) {
+    if (frozen || level < 4 || level === 6) {
       masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
     } else {
       masterGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.08);
@@ -227,7 +230,7 @@ const Sensory = (() => {
   }
 
   function musicScale() {
-    if (frozen || level < 3 || level === 5) return 1;
+    if (frozen || level < 4 || level === 6) return 1;
     return musicDuck;
   }
 
@@ -374,6 +377,93 @@ const Sensory = (() => {
     ctx.globalCompositeOperation = "source-over";
   }
 
+  function resetGhosts() {
+    ghosts.length = 0;
+    for (let i = 0; i < 8; i += 1) {
+      ghosts.push({
+        x: 0.14 + Math.random() * 0.72,
+        y: 0.16 + Math.random() * 0.68,
+        rx: 0.12 + Math.random() * 0.2,
+        ry: 0.08 + Math.random() * 0.16,
+        rot: Math.random() * Math.PI,
+        drift: Math.random() * Math.PI * 2,
+        life: Math.random(),
+        pace: 0.028 + Math.random() * 0.03,
+        tone: i % 3,
+      });
+    }
+  }
+
+  function drawGhostSmoke(now) {
+    if (!ghosts.length) resetGhosts();
+    const w = canvas.width;
+    const h = canvas.height;
+    const dt = ghostClock ? Math.min(0.05, (now - ghostClock) / 1000) : 0.016;
+    ghostClock = now;
+    const t = now * 0.00007;
+    const span = Math.min(w, h);
+
+    ctx.globalCompositeOperation = "source-over";
+    if (!showVideo) {
+      ctx.fillStyle = "#121014";
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = "rgba(18, 16, 20, 0.32)";
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const haze = ctx.createRadialGradient(w * 0.5, h * 0.46, 12, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    haze.addColorStop(0, "rgba(86, 80, 92, " + mix(0.2).toFixed(3) + ")");
+    haze.addColorStop(0.62, "rgba(42, 38, 46, " + mix(0.12).toFixed(3) + ")");
+    haze.addColorStop(1, "rgba(10, 9, 12, 0)");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < ghosts.length; i += 1) {
+      const ghost = ghosts[i];
+      ghost.life += ghost.pace * dt;
+      ghost.x += Math.sin(t * 0.65 + ghost.drift) * 0.01 * dt;
+      ghost.y += Math.cos(t * 0.5 + ghost.drift * 1.4) * 0.008 * dt;
+      if (ghost.x < 0.05 || ghost.x > 0.95) ghost.drift += 0.4;
+      if (ghost.y < 0.06 || ghost.y > 0.94) ghost.drift += 0.3;
+      if (ghost.life >= 1) {
+        ghost.life = 0;
+        ghost.x = 0.12 + Math.random() * 0.76;
+        ghost.y = 0.14 + Math.random() * 0.72;
+        ghost.rx = 0.11 + Math.random() * 0.22;
+        ghost.ry = 0.08 + Math.random() * 0.16;
+        ghost.rot = Math.random() * Math.PI;
+        ghost.drift = Math.random() * Math.PI * 2;
+        ghost.pace = 0.026 + Math.random() * 0.034;
+      }
+      const form = Math.sin(ghost.life * Math.PI);
+      const alpha = mix(0.36 * form);
+      if (alpha < 0.004) continue;
+      const tone = ghost.tone === 0 ? "206, 202, 210" : (ghost.tone === 1 ? "162, 156, 172" : "188, 180, 170");
+      const rx = ghost.rx * span * (0.9 + 0.28 * form);
+      const ry = ghost.ry * span * (0.9 + 0.28 * form);
+      ctx.save();
+      ctx.filter = "blur(12px)";
+      ctx.translate(ghost.x * w, ghost.y * h);
+      ctx.rotate(ghost.rot + Math.sin(t + ghost.drift) * 0.18);
+      for (let puff = 0; puff < 3; puff += 1) {
+        const ox = Math.sin(ghost.drift + puff * 1.7) * rx * 0.28;
+        const oy = Math.cos(ghost.drift * 1.3 + puff) * ry * 0.24;
+        const pr = rx * (0.72 + puff * 0.12);
+        const blob = ctx.createRadialGradient(ox, oy, pr * 0.02, ox, oy, pr);
+        blob.addColorStop(0, "rgba(" + tone + ", " + (alpha * (0.85 - puff * 0.15)).toFixed(3) + ")");
+        blob.addColorStop(0.38, "rgba(" + tone + ", " + (alpha * 0.28).toFixed(3) + ")");
+        blob.addColorStop(1, "rgba(" + tone + ", 0)");
+        ctx.fillStyle = blob;
+        ctx.beginPath();
+        ctx.ellipse(ox, oy, pr, pr * (ry / rx), puff * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.filter = "none";
+  }
+
   function drawSmokeFractals(now) {
     const w = canvas.width;
     const h = canvas.height;
@@ -410,7 +500,7 @@ const Sensory = (() => {
     const breathe = Math.sin((now - t0) * 0.001 * Math.PI * 2 * 1.4);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (level === 5) {
+    if (level === 6) {
       drawDreamachine(now);
       return;
     }
@@ -418,7 +508,11 @@ const Sensory = (() => {
       drawSmokeFractals(now);
       return;
     }
-    // Levels 3–4: field + pulse + patterns.
+    if (level === 3) {
+      drawGhostSmoke(now);
+      return;
+    }
+    // Levels 4–5: field + pulse + patterns.
     drawGanzfeld(now, breathe);
     drawPulseVeil(breathe);
     drawPatterns(now, breathe);
