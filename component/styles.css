@@ -155,8 +155,9 @@ body.sensory-on #poster {
 }
 
 body.sensory-on.sensory-video #stage video:not(.back),
-body.sensory-on.sensory-video #generated {
-  opacity: 1 !important;
+body.sensory-on.sensory-video #generated,
+body.sensory-on.sensory-video #trip-screen {
+  opacity: var(--picture-opacity, 1) !important;
   visibility: visible !important;
 }
 

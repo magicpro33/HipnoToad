@@ -33,7 +33,7 @@ VISUALS = [
     ("scope", "Oscilloscope"),
     ("lissajous", "Lissajous"),
     ("tunnel", "Geiss tunnel"),
-    ("corona", "Supernova"),
+    ("corona", "★ Supernova"),
     ("spiral", "Helix"),
     ("dots", "Dot plane"),
     ("grid", "Floor grid"),
@@ -46,7 +46,7 @@ TRIPS = [
     ("hue", "Hue drift"),
     ("melt", "Color melt"),
     ("warp", "Liquid warp"),
-    ("trip", "Psychedelic"),
+    ("trip", "★ Psychedelic"),
     ("neon", "Neon"),
     ("invert", "Invert pulse"),
     ("prism", "Prism"),
@@ -129,6 +129,8 @@ def ensure_state() -> None:
         "trip_colorize_bw": True,
         "sensory_level": 1,
         "sensory_show_video": False,
+        "sensory_video_opacity": 100,
+        "sensory_video_opacity_saved": 100,
         "risk_accepted": False,
         "risk_declined": False,
         "music_volume": 85,
@@ -389,6 +391,7 @@ def take_pending_music() -> None:
     playlist_id = str(st.session_state.pop("pending_menu_playlist", "") or "")
     volume = st.session_state.pop("pending_music_volume", None)
     sensory = st.session_state.pop("pending_sensory_level", None)
+    picture_fade = st.session_state.pop("pending_sensory_video_opacity", None)
     if genre and genre in dict(catalog.GENRES) and genre != st.session_state.genre:
         if st.session_state.soundtrack in ("free", "spotify-random"):
             st.session_state.genre = genre
@@ -405,6 +408,16 @@ def take_pending_music() -> None:
             level = 0
         if level in dict(SENSORY):
             st.session_state.sensory_level = level
+    if picture_fade is not None:
+        try:
+            fade_pct = max(0, min(100, int(round(float(picture_fade) * 100))))
+        except (TypeError, ValueError):
+            fade_pct = None
+        if fade_pct is not None:
+            st.session_state.sensory_video_opacity_saved = fade_pct
+            # Widget keys can be set only before the slider is created.
+            if st.session_state.get("sensory_show_video"):
+                st.session_state.sensory_video_opacity = fade_pct
     apply_sensory_presets()
     if playlist_id and st.session_state.soundtrack == "playlist":
         apply_menu_playlist(playlist_id)
@@ -1025,6 +1038,8 @@ def handle_player(event) -> None:
         take_buffered("audio", event, allow_fetch=False)
     elif action == "music-volume":
         st.session_state.pending_music_volume = event.get("value")
+    elif action == "picture-opacity":
+        st.session_state.pending_sensory_video_opacity = event.get("value")
     elif action == "sensory-menu":
         st.session_state.pending_sensory_level = event.get("value")
     elif action == "risk-accept":
@@ -1196,6 +1211,23 @@ def main() -> None:
             key="sensory_level",
         )
         st.checkbox("Show picture with sensory", key="sensory_show_video")
+        if st.session_state.sensory_show_video:
+            if "sensory_video_opacity" not in st.session_state:
+                st.session_state.sensory_video_opacity = int(
+                    st.session_state.get("sensory_video_opacity_saved", 100)
+                )
+            fade_now = int(st.session_state.sensory_video_opacity)
+            st.slider(
+                "Video transparency",
+                0,
+                100,
+                value=fade_now,
+                key="sensory_video_opacity",
+                help="Higher lets more of the picture show through the sensory effect.",
+            )
+            st.session_state.sensory_video_opacity_saved = int(st.session_state.sensory_video_opacity)
+        elif "sensory_video_opacity" in st.session_state:
+            st.session_state.sensory_video_opacity_saved = int(st.session_state.sensory_video_opacity)
         st.caption(
             "Each sensory level loads its own Winamp and picture-effect defaults. "
             "Level 1 starts with Supernova and Psychedelic. Level 2 starts with both off. "
@@ -1321,6 +1353,12 @@ def main() -> None:
             tripColorizeBw=bool(st.session_state.trip_colorize_bw),
             sensoryLevel=int(st.session_state.sensory_level or 1),
             sensoryShowVideo=bool(st.session_state.sensory_show_video),
+            sensoryVideoOpacity=float(
+                st.session_state.get(
+                    "sensory_video_opacity",
+                    st.session_state.get("sensory_video_opacity_saved", 100),
+                )
+            ) / 100.0,
             riskAccepted=bool(st.session_state.risk_accepted),
             musicVolume=float(st.session_state.music_volume) / 100.0,
             pictureVolume=float(st.session_state.picture_volume) / 100.0,

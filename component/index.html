@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HipnoToad</title>
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
   <style>
     html, body { height: 100%; overflow: hidden; }
     #nowbar {
@@ -272,6 +272,10 @@
           </button>
           <div class="music-pick-menu" role="listbox" hidden></div>
         </div>
+        <label id="picture-fade" class="volume-pick" hidden>
+          <span class="music-pick-label">Picture <span id="picture-fade-value">100</span></span>
+          <input id="picture-opacity" type="range" min="0" max="100" step="1" value="100" aria-label="Video transparency">
+        </label>
         <label id="volume-pick" class="volume-pick">
           <span class="music-pick-label">Vol <span id="volume-value">85</span></span>
           <input id="volume" type="range" min="0" max="100" step="1" value="85" aria-label="Music volume">
@@ -287,6 +291,6 @@
   <script src="trip.js?v=10"></script>
   <script src="generated.js?v=4"></script>
   <script src="sensory.js?v=6"></script>
-  <script src="player.js?v=23"></script>
+  <script src="player.js?v=25"></script>
 </body>
 </html>

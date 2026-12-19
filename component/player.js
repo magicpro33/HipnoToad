@@ -69,9 +69,14 @@
   let pendingTimer = 0;
   let localVolume = null;
   let seenVolume = null;
+  let localPictureOpacity = null;
+  let seenPictureOpacity = null;
   const volumeBox = document.getElementById("volume-pick");
   const volumeInput = document.getElementById("volume");
   const volumeValue = document.getElementById("volume-value");
+  const pictureFadeBox = document.getElementById("picture-fade");
+  const pictureFadeInput = document.getElementById("picture-opacity");
+  const pictureFadeValue = document.getElementById("picture-fade-value");
   const pausedLabel = document.getElementById("paused");
   const riskGate = document.getElementById("risk-gate");
   const riskYes = document.getElementById("risk-yes");
@@ -213,6 +218,31 @@
     const base = localVolume === null ? appLevel : localVolume;
     const duck = window.Sensory && typeof Sensory.musicScale === "function" ? Sensory.musicScale() : 1;
     return Math.max(0, Math.min(1, base * duck));
+  }
+
+  function pictureOpacityNow() {
+    const fromApp = Number(args.sensoryVideoOpacity);
+    const appLevel = Number.isFinite(fromApp) ? Math.max(0, Math.min(1, fromApp)) : 1;
+    if (seenPictureOpacity !== null && Math.abs(appLevel - seenPictureOpacity) > 0.0001) {
+      localPictureOpacity = null;
+    }
+    seenPictureOpacity = appLevel;
+    if (!args.sensoryShowVideo) return 1;
+    return localPictureOpacity === null ? appLevel : localPictureOpacity;
+  }
+
+  function applyPictureOpacity() {
+    const opacity = pictureOpacityNow();
+    document.documentElement.style.setProperty("--picture-opacity", String(opacity));
+    if (!pictureFadeBox || !pictureFadeInput) return;
+    const show = Boolean(args.sensoryShowVideo);
+    pictureFadeBox.hidden = !show;
+    if (!show) return;
+    if (document.activeElement !== pictureFadeInput) {
+      const percent = String(Math.round(opacity * 100));
+      pictureFadeInput.value = percent;
+      if (pictureFadeValue) pictureFadeValue.textContent = percent;
+    }
   }
 
   function paintVolume() {
@@ -716,6 +746,7 @@
     const sensoryLevel = Math.max(1, Math.min(5, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
     const blockFx = sensoryLevel >= 5;
     const showVideo = Boolean(args.sensoryShowVideo);
+    applyPictureOpacity();
     if (window.Visuals) {
       Visuals.setMode(blockFx ? "off" : (args.visual || "off"));
       Visuals.setAmount(args.visualAmount == null ? 0.4 : args.visualAmount);
@@ -754,6 +785,7 @@
     paintPick("sensory-pick", args.sensoryMenu || {});
     paintPick("music-pick", args.musicMenu || {});
     paintVolume();
+    applyPictureOpacity();
     statusLine.textContent = pending ? pendingNote : (args.error || "");
     if (unlocked && (pictureReady() || soundReady())) veil.hidden = true;
     const showing = Boolean(front.getAttribute("src") && !front.error);
@@ -1131,6 +1163,23 @@
       tick: Date.now(),
     });
   });
+
+  if (pictureFadeInput) {
+    pictureFadeInput.addEventListener("input", function () {
+      localPictureOpacity = Math.max(0, Math.min(1, Number(pictureFadeInput.value) / 100));
+      if (pictureFadeValue) pictureFadeValue.textContent = String(Math.round(localPictureOpacity * 100));
+      applyPictureOpacity();
+    });
+    pictureFadeInput.addEventListener("change", function () {
+      if (localPictureOpacity === null) return;
+      Streamlit.setComponentValue({
+        action: "picture-opacity",
+        reason: "click",
+        value: localPictureOpacity,
+        tick: Date.now(),
+      });
+    });
+  }
 
   volumeInput.addEventListener("input", function () {
     localVolume = Math.max(0, Math.min(1, Number(volumeInput.value) / 100));
