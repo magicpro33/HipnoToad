@@ -38,7 +38,6 @@ VISUALS = [
     ("dots", "Dot plane"),
     ("grid", "Floor grid"),
     ("warp", "Star warp"),
-    ("cubes", "Cube field"),
     ("rings", "Orbit rings"),
 ]
 TRIPS = [
@@ -187,6 +186,9 @@ def ensure_state() -> None:
         if st.session_state.get("visual") in (None, "", "off"):
             st.session_state.visual = "corona"
         st.session_state.visual_default_corona = True
+    if st.session_state.get("visual") not in dict(VISUALS):
+        # Cube field was removed. A saved selection falls back to Supernova.
+        st.session_state.visual = "corona"
     if "accounts_ready" not in st.session_state:
         cfg = catalog.load_config()
         st.session_state.form_pexels = cfg.get("pexels_key") or ""

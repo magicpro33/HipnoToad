@@ -455,23 +455,6 @@ const Visuals = (() => {
     }
   }
 
-  function drawCubes(width, height, now, bass) {
-    const cx = width * 0.5;
-    const cy = height * 0.48;
-    const spin = now / 700;
-    for (let i = 0; i < 10; i += 1) {
-      const mag = freq[(i * 5) % freq.length] / 255;
-      const orbit = (0.18 + (i % 5) * 0.08) * Math.min(width, height);
-      const z = 0.55 + ((i * 0.17 + now / 4000) % 1) * 1.6;
-      const point = project(Math.cos(spin + i) * orbit, Math.sin(spin * 0.7 + i * 1.3) * orbit * 0.55, z);
-      const size = (10 + mag * 36 + bass * 16) * point.s;
-      ctx.strokeStyle = color(i * 28, 0.45 + mag * 0.5);
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(cx + point.x - size, cy + point.y - size, size * 2, size * 2);
-      ctx.strokeRect(cx + point.x - size * 0.6, cy + point.y - size * 1.15, size * 1.2, size * 1.2);
-    }
-  }
-
   function drawRings(width, height, now, bass) {
     const cx = width * 0.5;
     const cy = height * 0.5;
@@ -513,7 +496,6 @@ const Visuals = (() => {
     else if (mode === "dots") drawDots(width, height, now);
     else if (mode === "grid") drawGrid(width, height, now, bass);
     else if (mode === "warp") drawWarp(width, height, now, bass);
-    else if (mode === "cubes") drawCubes(width, height, now, bass);
     else if (mode === "rings") drawRings(width, height, now, bass);
     else drawMilk(width, height, now, bass);
     ctx.globalAlpha = 1;

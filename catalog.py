@@ -2225,7 +2225,7 @@ def do_pick(query: dict) -> tuple[int, dict]:
 def clean_player(raw: dict) -> dict:
     genres = {gid for gid, _label in GENRES}
     pictures = {pid for pid, _label, _blurb in PICTURES}
-    visuals = {"off", "milk", "spectrum", "peaks", "mirror", "fire", "scope", "lissajous", "tunnel", "corona", "spiral", "dots", "grid", "warp", "cubes", "rings"}
+    visuals = {"off", "milk", "spectrum", "peaks", "mirror", "fire", "scope", "lissajous", "tunnel", "corona", "spiral", "dots", "grid", "warp", "rings"}
     trips = {"off", "hue", "melt", "warp", "trip", "neon", "invert", "prism", "kaleido", "bloom"}
     soundtracks = {"none", "movie", "free", "playlist", "spotify-random"}
 
@@ -2247,7 +2247,7 @@ def clean_player(raw: dict) -> dict:
         clip = int(raw.get("clip"))
     except (TypeError, ValueError):
         clip = 60
-    visual = raw.get("visual") if raw.get("visual") in visuals else "off"
+    visual = raw.get("visual") if raw.get("visual") in visuals else ("corona" if raw.get("visual") == "cubes" else "off")
     return {
         "genre": raw.get("genre") if raw.get("genre") in genres else "electronic",
         "custom": str(raw.get("custom") or "")[:40],
