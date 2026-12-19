@@ -447,7 +447,11 @@ def take_pending_music() -> None:
             # Widget keys can be set only before the slider is created.
             if st.session_state.get("sensory_show_video"):
                 st.session_state.sensory_video_opacity = fade_pct
-    apply_sensory_presets()
+    pending_vibe = st.session_state.pop("pending_vibe_settings", None)
+    if isinstance(pending_vibe, dict):
+        apply_vibe_settings(pending_vibe)
+    else:
+        apply_sensory_presets()
     if playlist_id and st.session_state.soundtrack == "playlist":
         apply_menu_playlist(playlist_id)
 
@@ -1020,6 +1024,103 @@ def share_vibe_file() -> Path:
     return target
 
 
+def vibe_settings() -> dict:
+    """Audio, visual, and sensory choices to store with a saved vibe."""
+    opacity = st.session_state.get("sensory_video_opacity", st.session_state.get("sensory_video_opacity_saved", 100))
+    return {
+        "sensory_level": int(st.session_state.get("sensory_level") or 1),
+        "sensory_show_video": bool(st.session_state.get("sensory_show_video")),
+        "sensory_video_opacity": int(opacity or 0),
+        "picture_mode": str(st.session_state.get("picture_mode") or "mix"),
+        "clip": int(st.session_state.get("clip") or 0),
+        "visual": str(st.session_state.get("visual") or "off"),
+        "visual_amount": int(st.session_state.get("visual_amount") or 0),
+        "trip": str(st.session_state.get("trip") or "off"),
+        "trip_speed": int(st.session_state.get("trip_speed") or 0),
+        "trip_colorize_bw": bool(st.session_state.get("trip_colorize_bw")),
+        "picture_volume": int(st.session_state.get("picture_volume") or 0),
+        "auto_video": bool(st.session_state.get("auto_video")),
+        "video_sources": list(st.session_state.get("video_sources") or []),
+        "genre": str(st.session_state.get("genre") or "electronic"),
+        "custom": str(st.session_state.get("custom") or ""),
+        "soundtrack": str(st.session_state.get("soundtrack") or "free"),
+        "music_volume": int(st.session_state.get("music_volume") or 0),
+        "auto_audio": bool(st.session_state.get("auto_audio")),
+        "audio_sources": list(st.session_state.get("audio_sources") or []),
+    }
+
+
+def apply_vibe_settings(settings: dict) -> None:
+    """Restore a saved vibe's settings before the menus are drawn."""
+    if not isinstance(settings, dict):
+        return
+
+    def whole(name: str, low: int, high: int) -> int | None:
+        if name not in settings:
+            return None
+        try:
+            return max(low, min(high, int(round(float(settings.get(name))))))
+        except (TypeError, ValueError):
+            return None
+
+    level = whole("sensory_level", 1, 6)
+    if level in dict(SENSORY):
+        st.session_state.sensory_level = level
+        # Keep the saved overlay and picture effect. Do not replace them with the level defaults.
+        st.session_state.sensory_preset_level = level
+    if "sensory_show_video" in settings:
+        st.session_state.sensory_show_video = bool(settings.get("sensory_show_video"))
+    opacity = whole("sensory_video_opacity", 0, 100)
+    if opacity is not None:
+        st.session_state.sensory_video_opacity_saved = opacity
+        st.session_state.sensory_video_opacity = opacity
+    pictures = {row[0] for row in catalog.PICTURES if row[0] != "folder"}
+    picture_mode = str(settings.get("picture_mode") or "")
+    if picture_mode in pictures:
+        st.session_state.picture_mode = picture_mode
+    clip = whole("clip", 0, 100000)
+    if clip in {row[0] for row in CLIPS}:
+        st.session_state.clip = clip
+    visual = str(settings.get("visual") or "")
+    if visual in dict(VISUALS):
+        st.session_state.visual = visual
+    visual_amount = whole("visual_amount", 0, 100)
+    if visual_amount is not None:
+        st.session_state.visual_amount = visual_amount
+    trip = str(settings.get("trip") or "")
+    if trip in dict(TRIPS):
+        st.session_state.trip = trip
+    trip_speed = whole("trip_speed", 0, 100)
+    if trip_speed is not None:
+        st.session_state.trip_speed = trip_speed
+    if "trip_colorize_bw" in settings:
+        st.session_state.trip_colorize_bw = bool(settings.get("trip_colorize_bw"))
+    picture_volume = whole("picture_volume", 0, 100)
+    if picture_volume is not None:
+        st.session_state.picture_volume = picture_volume
+    if "auto_video" in settings:
+        st.session_state.auto_video = bool(settings.get("auto_video"))
+    video_ids = {row["id"] for row in catalog.SOURCES if row["kind"] == "video" and row["selectable"]}
+    if isinstance(settings.get("video_sources"), list):
+        st.session_state.video_sources = [item for item in settings["video_sources"] if item in video_ids]
+    genre = str(settings.get("genre") or "")
+    if genre in dict(catalog.GENRES):
+        st.session_state.genre = genre
+    if "custom" in settings:
+        st.session_state.custom = str(settings.get("custom") or "")[:40]
+    soundtrack = str(settings.get("soundtrack") or "")
+    if soundtrack in dict(SOUNDTRACKS):
+        st.session_state.soundtrack = soundtrack
+    music_volume = whole("music_volume", 0, 100)
+    if music_volume is not None:
+        st.session_state.music_volume = music_volume
+    if "auto_audio" in settings:
+        st.session_state.auto_audio = bool(settings.get("auto_audio"))
+    audio_ids = {row["id"] for row in catalog.SOURCES if row["kind"] == "audio" and row["selectable"]}
+    if isinstance(settings.get("audio_sources"), list):
+        st.session_state.audio_sources = [item for item in settings["audio_sources"] if item in audio_ids]
+
+
 def append_vibe(picture: dict | None, music: dict | None) -> int:
     entries = load_vibe_entries()
     entries.append({
@@ -1027,6 +1128,7 @@ def append_vibe(picture: dict | None, music: dict | None) -> int:
         "picture": picture or {},
         "music": music or {},
         "clip": int(st.session_state.get("clip") or 0),
+        "settings": vibe_settings(),
     })
     write_vibe_entries(entries)
     return len(entries)
@@ -1057,6 +1159,9 @@ def apply_vibe_queue() -> None:
     st.session_state.video_error = ""
     st.session_state.audio_error = ""
     st.session_state.seq = int(st.session_state.seq or 0) + 1
+    settings = entry.get("settings") if isinstance(entry.get("settings"), dict) else None
+    if settings:
+        st.session_state.pending_vibe_settings = settings
     st.session_state.status = f"Playing vibe {index + 1} of {len(entries)}."
 
 
@@ -1438,6 +1543,7 @@ def main() -> None:
             take_buffered("audio", None, allow_fetch=True)
         if st.button("Play vibes", use_container_width=True):
             start_vibes()
+            st.rerun()
         if st.button("Save vibe file", use_container_width=True):
             try:
                 saved = share_vibe_file()
@@ -1452,6 +1558,7 @@ def main() -> None:
             vibe_path = vibe_file()
             st.caption(f"Saved vibes stay in {vibe_path}.")
             st.caption("Save vibe file copies that file to your Downloads folder so you can share it.")
+            st.caption("Each saved vibe also keeps the sensory level and the audio and visual settings.")
             if vibe_path.exists():
                 st.download_button(
                     "Download vibe file",
