@@ -30,15 +30,25 @@
 
   let front = document.getElementById("picture");
   let back = document.getElementById("standby");
+  let later = document.getElementById("later");
   let music = document.createElement("audio");
   let musicNext = document.createElement("audio");
+  let musicLater = document.createElement("audio");
   music.id = "music";
   music.preload = "auto";
   musicNext.id = "music-next";
   musicNext.preload = "auto";
   musicNext.muted = true;
+  musicLater.id = "music-later";
+  musicLater.preload = "auto";
+  musicLater.muted = true;
   document.body.appendChild(music);
   document.body.appendChild(musicNext);
+  document.body.appendChild(musicLater);
+  let videoQueue = [];
+  let audioQueue = [];
+  let shownVideo = null;
+  let shownAudio = null;
   const spotify = document.getElementById("spotify");
   const veil = document.getElementById("veil");
   const loading = document.getElementById("loading");
@@ -137,7 +147,7 @@
     attempt.catch(function (error) {
       if ((el._hipnoToken || 0) !== token || !unlocked || held) return;
       if (!error || error.name !== "NotAllowedError") return;
-      if (el === music || el === musicNext) return;
+      if (el === music || el === musicNext || el === musicLater) return;
       el.muted = true;
       const retry = el.play();
       if (retry && typeof retry.catch === "function") retry.catch(function () {});
@@ -272,22 +282,43 @@
     music.muted = musicLevel <= 0.001;
     musicNext.volume = musicLevel;
     musicNext.muted = true;
+    musicLater.volume = musicLevel;
+    musicLater.muted = true;
   }
 
   function frameShown(el) {
     return Boolean(el && el.videoWidth > 0 && !el.error && (el.readyState >= 3 || el.currentTime > 0.2));
   }
 
-  function promoteVideo(item, fromServer) {
+  function videoBuffers() {
+    return [back, later].filter(function (el) { return el && el !== front; });
+  }
+
+  function elementHoldingVideo(item) {
+    if (!item || !item.id) return null;
+    const buffers = videoBuffers();
+    for (let i = 0; i < buffers.length; i += 1) {
+      const el = buffers[i];
+      if (el.getAttribute("src") && String(el.dataset.id) === String(item.id) && el.dataset.blank !== String(item.id)) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function promoteVideo(item, fromServer, incomingEl) {
     stagingId = "";
     const outgoing = front;
-    const incoming = back;
+    const incoming = incomingEl || elementHoldingVideo(item) || back;
     revealToken += 1;
     const token = revealToken;
     if (!fromServer) leftVideoId = String(videoId || "");
     front = incoming;
-    back = outgoing;
+    if (back === incoming) back = outgoing;
+    else if (later === incoming) later = outgoing;
+    else back = outgoing;
     videoId = item.id;
+    shownVideo = item;
     playedAhead = !fromServer;
     incoming.dataset.id = String(item.id);
     incoming.classList.remove("back", "nofeed", "trip-mirror", "hold");
@@ -382,6 +413,7 @@
     playedAhead = false;
     leftVideoId = "";
     videoId = video.id;
+    shownVideo = video;
     stamp(front);
     front.dataset.id = String(video.id);
     front.dataset.clipEnd = "Infinity";
@@ -425,19 +457,15 @@
     if (String(video.id) === String(videoId)) {
       playedAhead = false;
       leftVideoId = "";
+      shownVideo = video;
       if (unlocked && !held && front.paused && front.getAttribute("src") && !front.error) playEl(front);
       return;
     }
     if (playedAhead && leftVideoId && String(video.id) === String(leftVideoId)) return;
-    if (
-      back.getAttribute("src")
-      && String(back.dataset.id) === String(video.id)
-      && back.readyState >= 2
-      && !back.error
-      && back.dataset.blank !== String(video.id)
-    ) {
+    const readyEl = elementHoldingVideo(video);
+    if (readyEl && readyEl.readyState >= 2 && !readyEl.error) {
       stagingId = "";
-      promoteVideo(video, true);
+      promoteVideo(video, true, readyEl);
       return;
     }
     // Keep the current frame up until the new file has a picture of its own.
@@ -450,15 +478,33 @@
     loadFront(video);
   }
 
+  function audioBuffers() {
+    return [musicNext, musicLater].filter(function (el) { return el && el !== music; });
+  }
+
+  function elementHoldingAudio(item) {
+    if (!item || !item.id) return null;
+    const buffers = audioBuffers();
+    for (let i = 0; i < buffers.length; i += 1) {
+      const el = buffers[i];
+      if (el.getAttribute("src") && String(el.dataset.id) === String(item.id)) return el;
+    }
+    return null;
+  }
+
   function promoteAudio(item, fromServer) {
     if (!fromServer) leftAudioId = String(audioId || "");
     music.pause();
     const previous = music;
-    music = musicNext;
-    musicNext = previous;
+    const incoming = elementHoldingAudio(item) || musicNext;
+    music = incoming;
+    if (musicNext === incoming) musicNext = previous;
+    else if (musicLater === incoming) musicLater = previous;
+    else musicNext = previous;
     audioId = item.id;
+    shownAudio = item;
     playedAudioAhead = !fromServer;
-    release(musicNext);
+    release(previous);
     applyVolumes();
     if (unlocked && !held) playEl(music);
     else music.pause();
@@ -505,59 +551,106 @@
       return;
     }
     if (!force && String(audio.id) === String(audioId)) {
+      shownAudio = audio;
       if (unlocked && !held && !spotifyOn && music.paused && music.getAttribute("src")) playEl(music);
       return;
     }
-    if (musicNext.getAttribute("src") && String(musicNext.dataset.id) === String(audio.id)) {
+    const audioReady = [musicNext, musicLater].find(function (el) {
+      return el.getAttribute("src") && String(el.dataset.id) === String(audio.id);
+    });
+    if (audioReady) {
+      if (audioReady === musicLater) {
+        const swap = musicNext;
+        musicNext = musicLater;
+        musicLater = swap;
+      }
       promoteAudio(audio, true);
       return;
     }
     playedAudioAhead = false;
     leftAudioId = "";
     audioId = audio.id;
+    shownAudio = audio;
     stamp(music);
     music.src = audio.stream_url;
     if (unlocked && !held) playEl(music);
   }
 
+  function loadVideoBuffer(el, item) {
+    if (!el || !item || !item.stream_url) return;
+    if (el.getAttribute("src") && String(el.dataset.id) === String(item.id)) return;
+    stamp(el);
+    el.dataset.id = String(item.id);
+    el.muted = true;
+    el.preload = "auto";
+    el.src = item.stream_url;
+    try { el.load(); } catch (error) { /* buffering */ }
+  }
+
+  function syncQueues() {
+    videoQueue = [args.upcomingVideo, args.upcomingVideo2].filter(function (item) {
+      return item && item.id && String(item.id) !== String(videoId);
+    });
+    audioQueue = [args.upcomingAudio, args.upcomingAudio2].filter(function (item) {
+      return item && item.id && String(item.id) !== String(audioId);
+    });
+  }
+
   function primeVideo(item) {
-    const wanted = item && item.stream_url && (args.pictureMode || "") !== "generated" && String(item.id) !== String(videoId)
-      ? String(item.id) : "";
-    if (wanted && back.getAttribute("src") && String(back.dataset.id) === wanted) return;
-    if (!wanted) {
-      if (back.getAttribute("src")) release(back);
+    if (stagingId && item) {
+      const slot = videoBuffers().find(function (el) { return !el.getAttribute("src"); }) || back;
+      loadVideoBuffer(slot, item);
       return;
     }
-    stamp(back);
-    back.dataset.id = wanted;
-    back.muted = true;
-    back.preload = "auto";
-    back.src = item.stream_url;
-    try { back.load(); } catch (error) { /* buffering */ }
+    const wanted = videoQueue.filter(function (row) {
+      return row && row.stream_url && (args.pictureMode || "") !== "generated";
+    });
+    wanted.forEach(function (row) {
+      if (elementHoldingVideo(row)) return;
+      const slot = videoBuffers().find(function (el) {
+        const id = String(el.dataset.id || "");
+        return !id || !wanted.some(function (keep) { return String(keep.id) === id; });
+      });
+      if (slot) loadVideoBuffer(slot, row);
+    });
   }
 
   function primeAudio(item) {
-    const stream = item && item.stream_url && item.playback !== "spotify" && item.playback !== "spotify-playlist";
-    const wanted = stream && String(item.id) !== String(audioId) ? String(item.id) : "";
-    if (wanted && musicNext.getAttribute("src") && String(musicNext.dataset.id) === wanted) return;
-    if (!wanted) {
-      if (musicNext.getAttribute("src")) release(musicNext);
+    const wanted = (item ? [item] : audioQueue).filter(function (row) {
+      return row && row.stream_url && row.playback !== "spotify" && row.playback !== "spotify-playlist"
+        && String(row.id) !== String(audioId);
+    });
+    if (!item) {
+      audioQueue.forEach(function (row) {
+        if (!row || !row.stream_url || row.playback === "spotify" || row.playback === "spotify-playlist") return;
+        if (elementHoldingAudio(row)) return;
+        const slot = audioBuffers().find(function (el) {
+          const id = String(el.dataset.id || "");
+          return !id || !audioQueue.some(function (keep) { return keep && String(keep.id) === id; });
+        });
+        if (!slot) return;
+        stamp(slot);
+        slot.dataset.id = String(row.id);
+        slot.muted = true;
+        slot.preload = "auto";
+        slot.src = row.stream_url;
+        try { slot.load(); } catch (error) { /* buffering */ }
+      });
       return;
     }
-    stamp(musicNext);
-    musicNext.dataset.id = wanted;
-    musicNext.muted = true;
-    musicNext.preload = "auto";
-    musicNext.src = item.stream_url;
-    try { musicNext.load(); } catch (error) { /* buffering */ }
+    if (!wanted.length) return;
+    const row = wanted[0];
+    if (elementHoldingAudio(row)) return;
+    const slot = audioBuffers()[0] || musicNext;
+    stamp(slot);
+    slot.dataset.id = String(row.id);
+    slot.muted = true;
+    slot.src = row.stream_url;
+    try { slot.load(); } catch (error) { /* buffering */ }
   }
 
   function bufferedVideo(item) {
-    return Boolean(
-      item && item.stream_url && back.getAttribute("src")
-      && String(back.dataset.id) === String(item.id)
-      && back.dataset.blank !== String(item.id)
-    );
+    return Boolean(item && item.stream_url && elementHoldingVideo(item));
   }
 
   function goNextVideo(reason) {
@@ -565,13 +658,16 @@
       held = false;
       thaw();
     }
-    if ((args.pictureMode || "") === "generated") {
+    if ((args.pictureMode || "") === "generated" && !args.vibePlay) {
       send("next-video", reason);
       return;
     }
-    const upcoming = args.upcomingVideo;
-    if (bufferedVideo(upcoming)) {
-      promoteVideo(upcoming, false);
+    const upcoming = videoQueue[0] || args.upcomingVideo;
+    const slot = elementHoldingVideo(upcoming);
+    if (upcoming && slot) {
+      promoteVideo(upcoming, false, slot);
+      videoQueue.shift();
+      primeVideo(null);
       sendQuiet("refill-video", upcoming);
       return;
     }
@@ -635,9 +731,11 @@
       send("next-audio", reason);
       return;
     }
-    const upcoming = args.upcomingAudio;
-    if (upcoming && upcoming.stream_url && musicNext.getAttribute("src") && String(musicNext.dataset.id) === String(upcoming.id)) {
+    const upcoming = audioQueue[0] || args.upcomingAudio;
+    if (upcoming && upcoming.stream_url && elementHoldingAudio(upcoming)) {
       promoteAudio(upcoming, false);
+      audioQueue.shift();
+      primeAudio(null);
       sendQuiet("refill-audio", upcoming);
       return;
     }
@@ -768,9 +866,10 @@
     applyVolumes();
     applyVideo(args.video || null);
     applyAudio(args.audio || null);
+    syncQueues();
     if (stagingId) primeVideo(args.video || null);
-    else primeVideo(args.upcomingVideo || null);
-    primeAudio(args.upcomingAudio || null);
+    else primeVideo(null);
+    primeAudio(null);
     const pictureItem = videoStale && (args.upcomingVideo || previous.upcomingVideo)
       ? (args.upcomingVideo || previous.upcomingVideo)
       : args.video;
@@ -928,8 +1027,10 @@
 
   armVideo(front);
   armVideo(back);
+  armVideo(later);
   armMusic(music);
   armMusic(musicNext);
+  armMusic(musicLater);
 
   document.getElementById("start").addEventListener("click", function () {
     if (!riskOk) return;
@@ -939,7 +1040,9 @@
     thaw();
     startPlayback();
     gestureUnlock(back);
+    gestureUnlock(later);
     gestureUnlock(musicNext);
+    gestureUnlock(musicLater);
     if (!args.started) sendQuiet("arm");
   });
 
@@ -965,6 +1068,15 @@
     });
   }
 
+  document.getElementById("save-vibe").addEventListener("click", function () {
+    Streamlit.setComponentValue({
+      action: "save-vibe",
+      reason: "click",
+      video: shownVideo || args.video || null,
+      audio: shownAudio || args.audio || null,
+      tick: Date.now(),
+    });
+  });
   document.getElementById("next-picture").addEventListener("click", function () { goNextVideo("click"); });
   document.getElementById("next-song").addEventListener("click", function () { goNextAudio("click"); });
   function failStaged(id) {

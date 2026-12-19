@@ -6,6 +6,7 @@ Run locally:  streamlit run streamlit_app.py
 from __future__ import annotations
 
 import base64
+import json
 import os
 import threading
 import time
@@ -55,19 +56,19 @@ TRIPS = [
 SENSORY = [
     (1, "Level 1 — Current vibe"),
     (2, "Level 2 — Fractals"),
-    (3, "Level 3 — Smoke"),
+    (3, "Level 3 — Phosphenes"),
     (4, "Level 4 — Pattern morph"),
     (5, "Level 5 — Pareidolic sound"),
     (6, "Level 6 — Closed-eye flicker"),
 ]
 # Winamp overlay and picture effect restored whenever that sensory level is selected.
 SENSORY_PRESETS = {
-    1: {"visual": "corona", "trip": "trip"},
-    2: {"visual": "off", "trip": "off"},
-    3: {"visual": "off", "trip": "off"},
-    4: {"visual": "off", "trip": "trip"},
-    5: {"visual": "off", "trip": "trip"},
-    6: {"visual": "off", "trip": "off"},
+    1: {"visual": "corona", "trip": "trip", "opacity": 100},
+    2: {"visual": "off", "trip": "off", "opacity": 100},
+    3: {"visual": "off", "trip": "off", "opacity": 50},
+    4: {"visual": "off", "trip": "trip", "opacity": 100},
+    5: {"visual": "off", "trip": "trip", "opacity": 100},
+    6: {"visual": "off", "trip": "off", "opacity": 100},
 }
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
@@ -143,7 +144,12 @@ def ensure_state() -> None:
         "video": None,
         "audio": None,
         "next_video": None,
+        "next2_video": None,
         "next_audio": None,
+        "next2_audio": None,
+        "vibe_playing": False,
+        "vibe_index": 0,
+        "vibe_entries": [],
         "video_error": "",
         "audio_error": "",
         "status": "",
@@ -392,6 +398,10 @@ def apply_sensory_presets() -> None:
     preset = SENSORY_PRESETS.get(level, SENSORY_PRESETS[1])
     st.session_state.visual = preset["visual"]
     st.session_state.trip = preset["trip"]
+    opacity = int(preset.get("opacity", 100))
+    st.session_state.sensory_video_opacity_saved = opacity
+    # Widget keys can be set only before the transparency slider is created.
+    st.session_state.sensory_video_opacity = opacity
     st.session_state.sensory_preset_level = level
 
 
@@ -501,10 +511,29 @@ def session_key() -> str:
     return "local"
 
 
+BUFFER_SLOTS = ("next_video", "next2_video", "next_audio", "next2_audio")
+
+
+def slot_kind(slot: str) -> str:
+    return "video" if "video" in slot else "audio"
+
+
+def first_slot(kind: str) -> str:
+    return "next_video" if kind == "video" else "next_audio"
+
+
+def second_slot(kind: str) -> str:
+    return "next2_video" if kind == "video" else "next2_audio"
+
+
 def _buffer_tables(sid: str) -> tuple[dict, dict, dict]:
-    ready = _buffer_ready.setdefault(sid, {"next_video": None, "next_audio": None})
-    inflight = _buffer_inflight.setdefault(sid, {"next_video": False, "next_audio": False})
-    generation = _buffer_generation.setdefault(sid, {"next_video": 0, "next_audio": 0})
+    ready = _buffer_ready.setdefault(sid, {})
+    inflight = _buffer_inflight.setdefault(sid, {})
+    generation = _buffer_generation.setdefault(sid, {})
+    for slot in BUFFER_SLOTS:
+        ready.setdefault(slot, None)
+        inflight.setdefault(slot, False)
+        generation.setdefault(slot, 0)
     return ready, inflight, generation
 
 
@@ -563,7 +592,9 @@ def store_pick(slot: str, kind: str, status: int, payload: dict) -> None:
         if slot.startswith("next"):
             current_key = "video" if kind == "video" else "audio"
             current = st.session_state.get(current_key) or {}
-            if current and str(current.get("id") or "") == str(item.get("id") or ""):
+            sibling = st.session_state.get(second_slot(kind) if slot == first_slot(kind) else first_slot(kind)) or {}
+            taken = {str(current.get("id") or ""), str(sibling.get("id") or "")}
+            if str(item.get("id") or "") in taken:
                 item = None
         if item:
             st.session_state[slot] = item
@@ -588,21 +619,41 @@ def invalidate_slot(slot: str) -> None:
 
 
 def invalidate_buffers() -> None:
-    invalidate_slot("next_video")
-    invalidate_slot("next_audio")
+    for slot in BUFFER_SLOTS:
+        invalidate_slot(slot)
+
+
+def clear_buffer_slots() -> None:
+    for slot in BUFFER_SLOTS:
+        st.session_state[slot] = None
+    invalidate_buffers()
+
+
+def queued_ids(kind: str) -> list[str]:
+    ids = []
+    current = st.session_state.get(kind) or {}
+    if current.get("id"):
+        ids.append(str(current.get("id")))
+    for slot in (first_slot(kind), second_slot(kind)):
+        item = st.session_state.get(slot) or {}
+        if item.get("id"):
+            ids.append(str(item.get("id")))
+    return ids
 
 
 def kick_buffer(slot: str) -> None:
-    kind = "video" if slot == "next_video" else "audio"
-    if slot == "next_video" and st.session_state.picture_mode == "generated":
+    if st.session_state.get("vibe_playing"):
         return
-    if slot == "next_audio" and audio_choice() is None:
+    kind = slot_kind(slot)
+    if "video" in slot and st.session_state.picture_mode == "generated":
+        return
+    if "audio" in slot and audio_choice() is None:
+        return
+    if slot == second_slot(kind) and not st.session_state.get(first_slot(kind)):
         return
     if st.session_state.get(slot):
         return
-    current_key = "video" if kind == "video" else "audio"
-    current = st.session_state.get(current_key) or {}
-    extra = [str(current.get("id") or "")]
+    extra = queued_ids(kind)
     sources = [] if kind == "video" else (audio_choice() or [])
     query = query_for(kind, sources, extra)
     banned = {str(row) for row in st.session_state.recent if row}
@@ -650,13 +701,15 @@ def adopt_buffers() -> bool:
     adopted: list[tuple[str, dict]] = []
     with _buffer_lock:
         ready, _inflight, _generation = _buffer_tables(sid)
-        for slot in ("next_video", "next_audio"):
+        for slot in BUFFER_SLOTS:
             item = ready.get(slot)
             if not item or st.session_state.get(slot):
                 continue
-            current_key = "video" if slot == "next_video" else "audio"
-            current = st.session_state.get(current_key) or {}
-            if str(item.get("id") or "") == str(current.get("id") or ""):
+            kind = slot_kind(slot)
+            current = st.session_state.get(kind) or {}
+            sibling = st.session_state.get(second_slot(kind) if slot == first_slot(kind) else first_slot(kind)) or {}
+            taken = {str(current.get("id") or ""), str(sibling.get("id") or "")}
+            if str(item.get("id") or "") in taken:
                 ready[slot] = None
                 _buffer_retry_after.setdefault(sid, {})[slot] = time.monotonic() + 1
                 continue
@@ -669,10 +722,14 @@ def adopt_buffers() -> bool:
 
 
 def ensure_buffers() -> None:
+    if st.session_state.get("vibe_playing"):
+        return
     if st.session_state.get("video") and st.session_state.picture_mode != "generated":
         kick_buffer("next_video")
+        kick_buffer("next2_video")
     if st.session_state.get("audio") and audio_choice() is not None:
         kick_buffer("next_audio")
+        kick_buffer("next2_audio")
 
 
 _opening_ready: dict[str, dict[str, dict | None]] = {}
@@ -816,9 +873,7 @@ def sync_buffer_signature() -> None:
         or previous[3] != signature[3]
         or previous[5] != signature[5]
     )
-    st.session_state.next_video = None
-    st.session_state.next_audio = None
-    invalidate_buffers()
+    clear_buffer_slots()
     if not st.session_state.get("started"):
         st.session_state.video = None
         st.session_state.audio = None
@@ -829,6 +884,7 @@ def sync_buffer_signature() -> None:
         return
     if st.session_state.video and st.session_state.picture_mode != "generated":
         kick_buffer("next_video")
+        kick_buffer("next2_video")
     soundtrack = st.session_state.soundtrack
     if music_changed and soundtrack == "playlist":
         playlist_item()
@@ -839,15 +895,19 @@ def sync_buffer_signature() -> None:
         st.session_state.want_style_song = True
     elif st.session_state.audio and audio_choice() is not None:
         kick_buffer("next_audio")
+        kick_buffer("next2_audio")
 
 
 def fetch(kind: str) -> None:
+    st.session_state.vibe_playing = False
     st.session_state.seq = int(st.session_state.seq or 0) + 1
     soundtrack = st.session_state.soundtrack
     jobs: dict[str, dict] = {}
     if kind in ("video", "both"):
         st.session_state.next_video = None
+        st.session_state.next2_video = None
         invalidate_slot("next_video")
+        invalidate_slot("next2_video")
         if st.session_state.picture_mode == "generated":
             st.session_state.video = generated_item()
             st.session_state.video_error = ""
@@ -855,7 +915,9 @@ def fetch(kind: str) -> None:
             jobs["video"] = query_for("video", [])
     if kind in ("audio", "both"):
         st.session_state.next_audio = None
+        st.session_state.next2_audio = None
         invalidate_slot("next_audio")
+        invalidate_slot("next2_audio")
         if soundtrack in ("none", "movie"):
             st.session_state.audio = None
             st.session_state.audio_error = ""
@@ -885,14 +947,141 @@ def fetch(kind: str) -> None:
             if buffer_jobs:
                 for slot, outcome in parallel_picks(buffer_jobs).items():
                     store_pick(slot, "video" if "video" in slot else "audio", outcome[0], outcome[1])
+            if kind in ("video", "both") and st.session_state.next_video:
+                kick_buffer("next2_video")
+            if kind == "both" and st.session_state.next_audio:
+                kick_buffer("next2_audio")
     if kind == "audio" and audio_choice() is not None and st.session_state.audio:
         kick_buffer("next_audio")
+        kick_buffer("next2_audio")
     notes = [st.session_state.video_error, st.session_state.audio_error]
     st.session_state.status = " · ".join(note for note in notes if note)
 
 
+def vibe_file() -> Path:
+    return ROOT / "data" / "vibes.json"
+
+
+def load_vibe_entries(raw: bytes | str | None = None) -> list[dict]:
+    if raw is None:
+        path = vibe_file()
+        if not path.exists():
+            return []
+        text = path.read_text(encoding="utf-8")
+    elif isinstance(raw, bytes):
+        text = raw.decode("utf-8")
+    else:
+        text = raw
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError("That vibe file is not valid JSON.") from exc
+    entries = payload.get("entries") if isinstance(payload, dict) else payload
+    if not isinstance(entries, list):
+        raise ValueError("That vibe file has no saved entries.")
+    clean = []
+    for row in entries:
+        if isinstance(row, dict) and isinstance(row.get("picture"), dict):
+            clean.append(row)
+    return clean
+
+
+def write_vibe_entries(entries: list[dict]) -> None:
+    path = vibe_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"kind": "hipnotoad-vibes", "entries": entries}, indent=2),
+        encoding="utf-8",
+    )
+
+
+def append_vibe(picture: dict | None, music: dict | None) -> int:
+    entries = load_vibe_entries()
+    entries.append({
+        "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "picture": picture or {},
+        "music": music or {},
+        "clip": int(st.session_state.get("clip") or 0),
+    })
+    write_vibe_entries(entries)
+    return len(entries)
+
+
+def apply_vibe_queue() -> None:
+    entries = list(st.session_state.get("vibe_entries") or [])
+    index = int(st.session_state.get("vibe_index") or 0)
+    if index >= len(entries):
+        st.session_state.vibe_playing = False
+        st.session_state.status = "Vibes finished."
+        st.session_state.next_video = None
+        st.session_state.next2_video = None
+        st.session_state.next_audio = None
+        st.session_state.next2_audio = None
+        return
+    entry = entries[index]
+    picture = entry.get("picture") if isinstance(entry.get("picture"), dict) else None
+    music = entry.get("music") if isinstance(entry.get("music"), dict) else None
+    st.session_state.video = picture
+    st.session_state.audio = music if music and music.get("id") else None
+    following = entries[index + 1] if index + 1 < len(entries) else {}
+    later = entries[index + 2] if index + 2 < len(entries) else {}
+    st.session_state.next_video = following.get("picture") if isinstance(following.get("picture"), dict) else None
+    st.session_state.next2_video = later.get("picture") if isinstance(later.get("picture"), dict) else None
+    st.session_state.next_audio = following.get("music") if isinstance(following.get("music"), dict) and following.get("music", {}).get("id") else None
+    st.session_state.next2_audio = later.get("music") if isinstance(later.get("music"), dict) and later.get("music", {}).get("id") else None
+    st.session_state.video_error = ""
+    st.session_state.audio_error = ""
+    st.session_state.seq = int(st.session_state.seq or 0) + 1
+    st.session_state.status = f"Playing vibe {index + 1} of {len(entries)}."
+
+
+def start_vibes() -> None:
+    try:
+        entries = load_vibe_entries()
+    except ValueError as exc:
+        st.session_state.status = str(exc)
+        return
+    if not entries:
+        st.session_state.status = "No saved vibes yet."
+        return
+    st.session_state.vibe_entries = entries
+    st.session_state.vibe_index = 0
+    st.session_state.vibe_playing = True
+    st.session_state.started = True
+    apply_vibe_queue()
+
+
+def advance_vibe() -> None:
+    if not st.session_state.get("vibe_playing"):
+        return
+    st.session_state.vibe_index = int(st.session_state.get("vibe_index") or 0) + 1
+    apply_vibe_queue()
+
+
+def shift_queue(kind: str) -> None:
+    first = first_slot(kind)
+    second = second_slot(kind)
+    st.session_state[first] = st.session_state.get(second)
+    st.session_state[second] = None
+
+
+def consume_queue(kind: str, chosen_id: str) -> None:
+    first = st.session_state.get(first_slot(kind)) or {}
+    second = st.session_state.get(second_slot(kind)) or {}
+    if str(first.get("id") or "") == chosen_id:
+        shift_queue(kind)
+    elif str(second.get("id") or "") == chosen_id:
+        st.session_state[first_slot(kind)] = None
+        st.session_state[second_slot(kind)] = None
+    else:
+        shift_queue(kind)
+
+
 def take_buffered(kind: str, event: dict | None, *, allow_fetch: bool) -> None:
-    slot = "next_video" if kind == "video" else "next_audio"
+    if st.session_state.get("vibe_playing"):
+        advance_vibe()
+        return
+    slot = first_slot(kind)
     current_key = "video" if kind == "video" else "audio"
     if kind == "video" and st.session_state.picture_mode == "generated":
         st.session_state.seq = int(st.session_state.seq or 0) + 1
@@ -920,26 +1109,25 @@ def take_buffered(kind: str, event: dict | None, *, allow_fetch: bool) -> None:
         chosen = nxt
     if chosen:
         st.session_state[current_key] = chosen
-        if not nxt or str(nxt.get("id") or "") == str(chosen.get("id") or ""):
-            st.session_state[slot] = None
-        elif reported and str(chosen.get("id") or "") == str(reported.get("id") or ""):
-            st.session_state[slot] = None
+        consume_queue(kind, str(chosen.get("id") or ""))
         remember(chosen)
         st.session_state["video_error" if kind == "video" else "audio_error"] = ""
         st.session_state.seq = int(st.session_state.seq or 0) + 1
-        kick_buffer(slot)
+        kick_buffer(first_slot(kind))
+        kick_buffer(second_slot(kind))
         return
     if allow_fetch:
         fetch(kind)
         return
     kick_buffer(slot)
+    kick_buffer(second_slot(kind))
     st.session_state.seq = int(st.session_state.seq or 0) + 1
 
 
 def _adopt_reported(kind: str, reported) -> bool:
     if not isinstance(reported, dict) or not reported.get("id"):
         return False
-    slot = "next_video" if kind == "video" else "next_audio"
+    slot = first_slot(kind)
     current_key = "video" if kind == "video" else "audio"
     nxt = st.session_state.get(slot)
     if nxt and str(nxt.get("id") or "") == str(reported.get("id") or ""):
@@ -947,8 +1135,7 @@ def _adopt_reported(kind: str, reported) -> bool:
     else:
         chosen = reported
     st.session_state[current_key] = chosen
-    if not nxt or str(nxt.get("id") or "") == str(chosen.get("id") or ""):
-        st.session_state[slot] = None
+    consume_queue(kind, str(chosen.get("id") or ""))
     remember(chosen)
     st.session_state["video_error" if kind == "video" else "audio_error"] = ""
     return True
@@ -989,8 +1176,10 @@ def apply_new_pair(event) -> None:
     st.session_state.status = ""
     if st.session_state.picture_mode != "generated":
         kick_buffer("next_video")
+        kick_buffer("next2_video")
     if audio_choice() is not None:
         kick_buffer("next_audio")
+        kick_buffer("next2_audio")
 
 
 def handle_player(event) -> None:
@@ -1024,9 +1213,14 @@ def handle_player(event) -> None:
             remember({"id": bad_id})
             current = st.session_state.get("video") or {}
             nxt = st.session_state.get("next_video") or {}
+            nxt2 = st.session_state.get("next2_video") or {}
             if str(nxt.get("id") or "") == bad_id:
-                st.session_state.next_video = None
+                shift_queue("video")
                 invalidate_slot("next_video")
+                invalidate_slot("next2_video")
+            elif str(nxt2.get("id") or "") == bad_id:
+                st.session_state.next2_video = None
+                invalidate_slot("next2_video")
             if str(current.get("id") or "") == bad_id:
                 replacement = st.session_state.get("next_video")
                 if replacement:
@@ -1035,6 +1229,7 @@ def handle_player(event) -> None:
                     fetch("video")
             else:
                 kick_buffer("next_video")
+                kick_buffer("next2_video")
     elif action == "new-pair":
         apply_new_pair(event)
     elif action == "next-video":
@@ -1057,6 +1252,18 @@ def handle_player(event) -> None:
     elif action == "risk-decline":
         st.session_state.risk_declined = True
         st.session_state.risk_accepted = False
+    elif action == "save-vibe":
+        picture = event.get("video") if isinstance(event.get("video"), dict) else None
+        music = event.get("audio") if isinstance(event.get("audio"), dict) else None
+        if not picture or not picture.get("id"):
+            picture = st.session_state.get("video")
+        if not music or not music.get("id"):
+            music = st.session_state.get("audio")
+        if not picture or not picture.get("id"):
+            st.session_state.status = "Nothing is playing to save."
+        else:
+            count = append_vibe(picture, music if isinstance(music, dict) else None)
+            st.session_state.status = f"Saved vibe {count} to {vibe_file()}."
     elif action == "music-menu":
         kind = str(event.get("kind") or "")
         value = str(event.get("value") or "")
@@ -1092,8 +1299,13 @@ def upcoming_item(slot: str, current):
         return None
     if current and str(item.get("id") or "") == str(current.get("id") or ""):
         return None
-    if slot == "next_video" and st.session_state.picture_mode == "generated":
+    if "video" in slot and st.session_state.picture_mode == "generated" and not st.session_state.get("vibe_playing"):
         return None
+    if slot.startswith("next2"):
+        kind = slot_kind(slot)
+        first = st.session_state.get(first_slot(kind)) or {}
+        if first and str(item.get("id") or "") == str(first.get("id") or ""):
+            return None
     return for_player(item)
 
 
@@ -1199,6 +1411,31 @@ def main() -> None:
             take_buffered("video", None, allow_fetch=True)
         if n2.button("Next song", use_container_width=True):
             take_buffered("audio", None, allow_fetch=True)
+        if st.button("Play vibes", use_container_width=True):
+            start_vibes()
+        with st.expander("Vibe files", expanded=False):
+            vibe_path = vibe_file()
+            st.caption(f"Saved vibes stay in {vibe_path}.")
+            if vibe_path.exists():
+                st.download_button(
+                    "Save vibe file",
+                    data=vibe_path.read_bytes(),
+                    file_name="vibes.json",
+                    mime="application/json",
+                    use_container_width=True,
+                )
+            else:
+                st.caption("Save a vibe first, then the file can be downloaded.")
+            uploaded = st.file_uploader("Load vibe file", type=["json"], key="vibe_upload")
+            if uploaded is not None and st.button("Use this vibe file", use_container_width=True):
+                try:
+                    entries = load_vibe_entries(uploaded.getvalue())
+                except ValueError as exc:
+                    st.session_state.status = str(exc)
+                else:
+                    write_vibe_entries(entries)
+                    st.session_state.status = f"Loaded {len(entries)} vibes from {uploaded.name}."
+                    st.rerun()
 
         video = st.session_state.video or {}
         audio = st.session_state.audio or {}
@@ -1351,7 +1588,10 @@ def main() -> None:
             video=for_player(st.session_state.video),
             audio=for_player(st.session_state.audio),
             upcomingVideo=upcoming_item("next_video", st.session_state.video),
+            upcomingVideo2=upcoming_item("next2_video", st.session_state.video),
             upcomingAudio=upcoming_item("next_audio", st.session_state.audio),
+            upcomingAudio2=upcoming_item("next2_audio", st.session_state.audio),
+            vibePlay=bool(st.session_state.vibe_playing),
             pictureMode=st.session_state.picture_mode,
             soundtrack=st.session_state.soundtrack,
             clip=int(st.session_state.clip or 0),

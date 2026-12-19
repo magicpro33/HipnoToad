@@ -1,10 +1,10 @@
-/* Sensory lab: fractals, ghost smoke, pattern morph, pareidolic noise, closed-eye flicker.
+/* Sensory lab: fractals, phosphenes, pattern morph, pareidolic noise, closed-eye flicker.
    Levels: 1 = current player only; 2–6 add the sensory stack. */
 const Sensory = (() => {
   const LEVELS = {
     1: "current",
     2: "fractals",
-    3: "smoke",
+    3: "phosphenes",
     4: "pattern",
     5: "pareidolia",
     6: "dreamachine",
@@ -427,8 +427,10 @@ const Sensory = (() => {
 
   function resetGhosts() {
     ghosts.length = 0;
-    for (let i = 0; i < 16; i += 1) {
+    const kinds = ["smoke", "ring", "spiral", "veil", "orb"];
+    for (let i = 0; i < 24; i += 1) {
       ghosts.push({
+        kind: kinds[i % kinds.length],
         x: 0.08 + Math.random() * 0.84,
         y: 0.1 + Math.random() * 0.8,
         rx: 0.028 + Math.random() * 0.03,
@@ -436,9 +438,85 @@ const Sensory = (() => {
         rot: Math.random() * Math.PI,
         drift: Math.random() * Math.PI * 2,
         life: Math.random(),
-        pace: 0.03 + Math.random() * 0.028,
+        pace: (0.03 + Math.random() * 0.028) * 1.2,
         film: Math.random(),
       });
+    }
+  }
+
+  function drawPhospheneShape(ghost, rx, ry, film, alpha, t) {
+    if (ghost.kind === "ring") {
+      ctx.filter = "none";
+      ctx.lineWidth = 1.4;
+      for (let ring = 0; ring < 3; ring += 1) {
+        ctx.beginPath();
+        ctx.strokeStyle = slickColor(film + ring * 0.08, alpha * (0.7 - ring * 0.15));
+        ctx.ellipse(0, 0, rx * (0.7 + ring * 0.28), ry * (0.7 + ring * 0.28), ghost.rot, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      return;
+    }
+    if (ghost.kind === "spiral") {
+      ctx.filter = "none";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (let step = 0; step < 28; step += 1) {
+        const u = step / 27;
+        const angle = ghost.rot + u * Math.PI * 3.2 + t;
+        const radius = rx * (0.15 + u * 0.9);
+        const px = Math.cos(angle) * radius;
+        const py = Math.sin(angle) * radius * (ry / Math.max(rx, 1));
+        if (step === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = slickColor(film + 0.2, alpha * 0.8);
+      ctx.stroke();
+      return;
+    }
+    if (ghost.kind === "veil") {
+      ctx.filter = "blur(8px)";
+      const veil = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.4);
+      veil.addColorStop(0, slickColor(film, alpha * 0.45));
+      veil.addColorStop(1, "rgba(8, 6, 12, 0)");
+      ctx.fillStyle = veil;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx * 1.6, ry * 0.7, ghost.rot, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.filter = "none";
+      return;
+    }
+    if (ghost.kind === "orb") {
+      ctx.filter = "blur(4px)";
+      const orb = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+      orb.addColorStop(0, slickColor(film + 0.12, alpha * 0.85));
+      orb.addColorStop(0.55, slickColor(film + 0.28, alpha * 0.28));
+      orb.addColorStop(1, "rgba(8, 6, 12, 0)");
+      ctx.fillStyle = orb;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.filter = "none";
+      return;
+    }
+    ctx.filter = "blur(5px)";
+    for (let puff = 0; puff < 4; puff += 1) {
+      const ox = Math.sin(ghost.drift + puff * 1.6 + t) * rx * 0.42;
+      const oy = Math.cos(ghost.drift * 1.2 + puff * 0.8) * ry * 0.38;
+      const pr = rx * (0.7 + puff * 0.16);
+      const blob = ctx.createRadialGradient(ox, oy, pr * 0.04, ox, oy, pr);
+      blob.addColorStop(0, slickColor(film + puff * 0.08, alpha * (0.72 - puff * 0.08)));
+      blob.addColorStop(0.45, slickColor(film + 0.16 + puff * 0.05, alpha * 0.34));
+      blob.addColorStop(1, "rgba(8, 6, 12, 0)");
+      ctx.fillStyle = blob;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy, pr * 1.15, pr * 0.78, puff * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.filter = "none";
+    ctx.lineCap = "round";
+    for (let arm = 0; arm < 4; arm += 1) {
+      const angle = ghost.rot + (arm / 4) * Math.PI * 2 + Math.sin(t * 2.4 + ghost.drift + arm) * 0.4;
+      smokeTwig(0, 0, angle, rx * 0.95, 5, film + arm * 0.07, alpha);
     }
   }
 
@@ -448,7 +526,7 @@ const Sensory = (() => {
     const h = canvas.height;
     const dt = ghostClock ? Math.min(0.05, (now - ghostClock) / 1000) : 0.016;
     ghostClock = now;
-    const t = now * 0.00007;
+    const t = now * 0.000084;
     const span = Math.min(w, h);
 
     ctx.globalCompositeOperation = "source-over";
@@ -470,8 +548,8 @@ const Sensory = (() => {
     for (let i = 0; i < ghosts.length; i += 1) {
       const ghost = ghosts[i];
       ghost.life += ghost.pace * dt;
-      ghost.x += Math.sin(t * 0.65 + ghost.drift) * 0.01 * dt;
-      ghost.y += Math.cos(t * 0.5 + ghost.drift * 1.4) * 0.008 * dt;
+      ghost.x += Math.sin(t * 0.65 + ghost.drift) * 0.012 * dt;
+      ghost.y += Math.cos(t * 0.5 + ghost.drift * 1.4) * 0.0096 * dt;
       if (ghost.x < 0.05 || ghost.x > 0.95) ghost.drift += 0.4;
       if (ghost.y < 0.06 || ghost.y > 0.94) ghost.drift += 0.3;
       if (ghost.life >= 1) {
@@ -482,10 +560,11 @@ const Sensory = (() => {
         ghost.ry = 0.018 + Math.random() * 0.028;
         ghost.rot = Math.random() * Math.PI;
         ghost.drift = Math.random() * Math.PI * 2;
-        ghost.pace = 0.028 + Math.random() * 0.03;
+        ghost.pace = (0.028 + Math.random() * 0.03) * 1.2;
         ghost.film = Math.random();
+        ghost.kind = ghost.kind || "smoke";
       }
-      ghost.film = (ghost.film + dt * 0.035) % 1;
+      ghost.film = (ghost.film + dt * 0.042) % 1;
       const form = Math.sin(ghost.life * Math.PI);
       const alpha = mix(0.55 * form);
       if (alpha < 0.004) continue;
@@ -494,29 +573,9 @@ const Sensory = (() => {
       const film = (ghost.film + t * 0.4) % 1;
       ctx.save();
       ctx.translate(ghost.x * w, ghost.y * h);
-      ctx.rotate(ghost.rot + Math.sin(t * 1.4 + ghost.drift) * 0.35);
-      ctx.filter = "blur(5px)";
+      ctx.rotate(ghost.rot + Math.sin(t * 1.68 + ghost.drift) * 0.35);
       ctx.globalCompositeOperation = showVideo ? "source-over" : "lighter";
-      for (let puff = 0; puff < 4; puff += 1) {
-        const ox = Math.sin(ghost.drift + puff * 1.6 + t) * rx * 0.42;
-        const oy = Math.cos(ghost.drift * 1.2 + puff * 0.8) * ry * 0.38;
-        const pr = rx * (0.7 + puff * 0.16);
-        const blob = ctx.createRadialGradient(ox, oy, pr * 0.04, ox, oy, pr);
-        blob.addColorStop(0, slickColor(film + puff * 0.08, alpha * (0.72 - puff * 0.08)));
-        blob.addColorStop(0.45, slickColor(film + 0.16 + puff * 0.05, alpha * 0.34));
-        blob.addColorStop(1, "rgba(8, 6, 12, 0)");
-        ctx.fillStyle = blob;
-        ctx.beginPath();
-        ctx.ellipse(ox, oy, pr * 1.15, pr * 0.78, puff * 0.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.filter = "none";
-      ctx.lineCap = "round";
-      const arms = 4;
-      for (let arm = 0; arm < arms; arm += 1) {
-        const angle = ghost.rot + (arm / arms) * Math.PI * 2 + Math.sin(t * 2 + ghost.drift + arm) * 0.4;
-        smokeTwig(0, 0, angle, rx * 0.95, 5, film + arm * 0.07, alpha);
-      }
+      drawPhospheneShape(ghost, rx, ry, film, alpha, t);
       ctx.restore();
     }
     ctx.filter = "none";

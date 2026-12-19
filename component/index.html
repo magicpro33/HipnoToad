@@ -223,6 +223,7 @@
   <div id="stage" tabindex="0">
     <video id="picture" playsinline preload="auto"></video>
     <video id="standby" class="back" playsinline preload="auto" muted></video>
+    <video id="later" class="back" playsinline preload="auto" muted></video>
     <canvas id="trip-screen" hidden></canvas>
     <img id="poster" src="hipnotoad.jpg" alt="HipnoToad" hidden>
     <canvas id="generated" hidden></canvas>
@@ -272,14 +273,11 @@
           </button>
           <div class="music-pick-menu" role="listbox" hidden></div>
         </div>
-        <label id="picture-fade" class="volume-pick" hidden>
-          <span class="music-pick-label">Picture <span id="picture-fade-value">100</span></span>
-          <input id="picture-opacity" type="range" min="0" max="100" step="1" value="100" aria-label="Video transparency">
-        </label>
         <label id="volume-pick" class="volume-pick">
           <span class="music-pick-label">Vol <span id="volume-value">85</span></span>
           <input id="volume" type="range" min="0" max="100" step="1" value="85" aria-label="Music volume">
         </label>
+        <button id="save-vibe" type="button">Save vibe</button>
         <button id="next-picture" type="button">Next picture</button>
         <button id="next-song" type="button">Next song</button>
         <button id="new-pair" type="button">New pair</button>
@@ -290,7 +288,7 @@
   <script src="visuals.js?v=6"></script>
   <script src="trip.js?v=10"></script>
   <script src="generated.js?v=4"></script>
-  <script src="sensory.js?v=11"></script>
-  <script src="player.js?v=26"></script>
+  <script src="sensory.js?v=12"></script>
+  <script src="player.js?v=27"></script>
 </body>
 </html>
