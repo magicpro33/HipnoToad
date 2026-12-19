@@ -60,6 +60,14 @@ SENSORY = [
     (4, "Level 4 — Pareidolic sound"),
     (5, "Level 5 — Closed-eye flicker"),
 ]
+# Winamp overlay and picture effect restored whenever that sensory level is selected.
+SENSORY_PRESETS = {
+    1: {"visual": "corona", "trip": "trip"},
+    2: {"visual": "off", "trip": "off"},
+    3: {"visual": "off", "trip": "trip"},
+    4: {"visual": "off", "trip": "trip"},
+    5: {"visual": "off", "trip": "off"},
+}
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
 # After the 4-level set, insert smoke/fractals as level 2 and shift later levels up.
@@ -358,6 +366,24 @@ def playlist_options() -> list[dict]:
     return rows
 
 
+def apply_sensory_presets() -> None:
+    """Load the selected level's Winamp and picture-effect defaults.
+
+    Runs only when the sensory level changes, so a later tweak on the same
+    level stays until the user picks another level.
+    """
+    try:
+        level = int(st.session_state.get("sensory_level") or 1)
+    except (TypeError, ValueError):
+        level = 1
+    if st.session_state.get("sensory_preset_level") == level:
+        return
+    preset = SENSORY_PRESETS.get(level, SENSORY_PRESETS[1])
+    st.session_state.visual = preset["visual"]
+    st.session_state.trip = preset["trip"]
+    st.session_state.sensory_preset_level = level
+
+
 def take_pending_music() -> None:
     genre = str(st.session_state.pop("pending_genre", "") or "")
     playlist_id = str(st.session_state.pop("pending_menu_playlist", "") or "")
@@ -379,6 +405,7 @@ def take_pending_music() -> None:
             level = 0
         if level in dict(SENSORY):
             st.session_state.sensory_level = level
+    apply_sensory_presets()
     if playlist_id and st.session_state.soundtrack == "playlist":
         apply_menu_playlist(playlist_id)
 
@@ -1170,9 +1197,9 @@ def main() -> None:
         )
         st.checkbox("Show picture with sensory", key="sensory_show_video")
         st.caption(
-            "Psychedelic picture effect is on by default for Levels 1–4. "
-            "Level 2 adds smoke and fractals. Levels 3–4 add pattern morph, noise, and pareidolic sound. "
-            "Level 5 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
+            "Each sensory level loads its own Winamp and picture-effect defaults. "
+            "Level 1 starts with Supernova and Psychedelic. Level 2 starts with both off. "
+            "Levels 3–4 start with Psychedelic. Level 5 is flicker only (~10 Hz)."
         )
 
         with st.expander("Video", expanded=False):
