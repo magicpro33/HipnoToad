@@ -55,12 +55,15 @@ TRIPS = [
 ]
 SENSORY = [
     (1, "Level 1 — Current vibe"),
-    (2, "Level 2 — Pattern morph"),
-    (3, "Level 3 — Pareidolic sound"),
-    (4, "Level 4 — Closed-eye flicker"),
+    (2, "Level 2 — Smoke and fractals"),
+    (3, "Level 3 — Pattern morph"),
+    (4, "Level 4 — Pareidolic sound"),
+    (5, "Level 5 — Closed-eye flicker"),
 ]
-# Older builds used 6 levels (soft field / soft pulse). Map them onto the new set.
+# Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
+# After the 4-level set, insert smoke/fractals as level 2 and shift later levels up.
+SENSORY_LEVEL_SHIFT = {1: 1, 2: 3, 3: 4, 4: 5}
 CLIPS = [
     (60, "1 min clips"),
     (180, "3 min clips"),
@@ -151,6 +154,9 @@ def ensure_state() -> None:
     if not st.session_state.get("sensory_levels_v2"):
         level = SENSORY_LEVEL_REMAP.get(level, 1)
         st.session_state.sensory_levels_v2 = True
+    if not st.session_state.get("sensory_levels_v3"):
+        level = SENSORY_LEVEL_SHIFT.get(level, 1)
+        st.session_state.sensory_levels_v3 = True
     if level not in dict(SENSORY):
         level = 1
     st.session_state.sensory_level = level
@@ -1164,9 +1170,9 @@ def main() -> None:
         )
         st.checkbox("Show picture with sensory", key="sensory_show_video")
         st.caption(
-            "Psychedelic picture effect is on by default for Levels 1–3. "
-            "Levels 2–3 add pattern morph, noise, and pareidolic sound. "
-            "Level 4 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
+            "Psychedelic picture effect is on by default for Levels 1–4. "
+            "Level 2 adds smoke and fractals. Levels 3–4 add pattern morph, noise, and pareidolic sound. "
+            "Level 5 is flicker only (~10 Hz) — closed eyes, use only if you accepted the risk."
         )
 
         with st.expander("Video", expanded=False):

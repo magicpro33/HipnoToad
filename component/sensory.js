@@ -1,11 +1,12 @@
-/* Sensory lab: pattern morph, pareidolic noise, closed-eye flicker.
-   Levels: 1 = current player only; 2–4 add the sensory stack. */
+/* Sensory lab: smoke and fractals, pattern morph, pareidolic noise, closed-eye flicker.
+   Levels: 1 = current player only; 2–5 add the sensory stack. */
 const Sensory = (() => {
   const LEVELS = {
     1: "current",
-    2: "pattern",
-    3: "pareidolia",
-    4: "dreamachine",
+    2: "smoke",
+    3: "pattern",
+    4: "pareidolia",
+    5: "dreamachine",
   };
 
   let level = 1;
@@ -174,16 +175,16 @@ const Sensory = (() => {
     }
   }
 
-  // L2 brown (field + patterns), L3 phantom/speech, L4 silent flicker.
+  // L3 brown (field + patterns), L4 phantom/speech, L2 and L5 silent.
   function syncBed() {
-    if (level === 3) startNoise("phantom");
-    else if (level === 2) startNoise("brown");
+    if (level === 4) startNoise("phantom");
+    else if (level === 3) startNoise("brown");
     else startNoise("off");
   }
 
   function syncBodyClasses() {
     document.body.classList.toggle("sensory-on", level >= 2);
-    document.body.classList.toggle("sensory-dream", level >= 4);
+    document.body.classList.toggle("sensory-dream", level >= 5);
     document.body.classList.toggle("sensory-video", level >= 2 && showVideo);
   }
 
@@ -193,7 +194,7 @@ const Sensory = (() => {
   }
 
   function setLevel(next) {
-    const n = Math.max(1, Math.min(4, Math.round(Number(next) || 1)));
+    const n = Math.max(1, Math.min(5, Math.round(Number(next) || 1)));
     const changed = n !== level;
     level = n;
     if (!ensureCanvas()) return;
@@ -214,7 +215,7 @@ const Sensory = (() => {
   function setFrozen(value) {
     frozen = Boolean(value);
     if (!masterGain || !audioCtx) return;
-    if (frozen || level < 2 || level === 4) {
+    if (frozen || level < 3 || level === 5) {
       masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
     } else {
       masterGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.08);
@@ -226,7 +227,7 @@ const Sensory = (() => {
   }
 
   function musicScale() {
-    if (frozen || level < 2 || level === 4) return 1;
+    if (frozen || level < 3 || level === 5) return 1;
     return musicDuck;
   }
 
@@ -302,6 +303,91 @@ const Sensory = (() => {
     ctx.restore();
   }
 
+  function oilColor(t, alpha) {
+    // Thin-film interference: cyan, magenta, gold, violet bands.
+    const hue = (t * 360 + Math.sin(t * 9.0) * 40) % 360;
+    const sat = 78 + 18 * Math.sin(t * 14.0);
+    const light = 48 + 16 * Math.sin(t * 11.0 + 1.2);
+    return "hsla(" + hue.toFixed(1) + ", " + sat.toFixed(1) + "%, " + light.toFixed(1) + "%, " + alpha.toFixed(3) + ")";
+  }
+
+  function drawSmoke(now) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const t = now * 0.00022;
+    ctx.globalCompositeOperation = showVideo ? "source-over" : "lighter";
+    for (let i = 0; i < 16; i += 1) {
+      const x = w * 0.5 + Math.sin(t * 1.3 + i) * w * 0.28 + Math.sin(t * 0.7 + i * 2) * w * 0.1;
+      const y = h * 0.52 + Math.cos(t * 1.05 + i * 0.8) * h * 0.24;
+      const r = Math.min(w, h) * (0.16 + 0.07 * Math.sin(t * 1.4 + i));
+      const film = (i * 0.11 + t) % 1;
+      const grad = ctx.createRadialGradient(x, y, r * 0.08, x, y, r);
+      grad.addColorStop(0, oilColor(film, mix(0.42)));
+      grad.addColorStop(0.45, oilColor((film + 0.18) % 1, mix(0.18)));
+      grad.addColorStop(1, "rgba(8, 6, 12, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r * 1.15, r * 0.82, t + i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function fractalBranch(x, y, angle, len, depth, film) {
+    if (depth <= 0 || len < 2.2) return;
+    const x2 = x + Math.cos(angle) * len;
+    const y2 = y + Math.sin(angle) * len;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = oilColor(film, mix(0.55 + depth * 0.04));
+    ctx.lineWidth = Math.max(1.1, depth * 0.55);
+    ctx.stroke();
+    const spread = 0.42 + 0.08 * Math.sin(film * 8 + depth);
+    fractalBranch(x2, y2, angle - spread, len * 0.72, depth - 1, (film + 0.07) % 1);
+    fractalBranch(x2, y2, angle + spread, len * 0.72, depth - 1, (film + 0.13) % 1);
+  }
+
+  function drawFractals(now) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const cycle = (now * 0.00018) % 1;
+    ctx.globalCompositeOperation = showVideo ? "source-over" : "lighter";
+    for (let pass = 0; pass < 6; pass += 1) {
+      const z = (cycle + pass / 6) % 1;
+      // z near 1 is close to the viewer: larger, brighter, then it pops past.
+      const scale = 0.12 + z * 1.35;
+      const alphaFade = z < 0.12 ? z / 0.12 : (z > 0.82 ? (1 - z) / 0.18 : 1);
+      ctx.save();
+      ctx.globalAlpha = mix(0.85) * Math.max(0, alphaFade);
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      const film = (pass * 0.16 + now * 0.00005) % 1;
+      for (let arm = 0; arm < 5; arm += 1) {
+        const angle = -Math.PI / 2 + (arm / 5) * Math.PI * 2 + now * 0.00012;
+        fractalBranch(0, 0, angle, Math.min(w, h) * 0.16, 6, (film + arm * 0.08) % 1);
+      }
+      ctx.restore();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function drawSmokeFractals(now) {
+    const w = canvas.width;
+    const h = canvas.height;
+    if (!showVideo) {
+      ctx.fillStyle = "#07060a";
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = "rgba(7, 6, 10, 0.18)";
+      ctx.fillRect(0, 0, w, h);
+    }
+    drawSmoke(now);
+    drawFractals(now);
+  }
+
   function drawDreamachine(now) {
     const hz = 10;
     const phase = (now / 1000) * hz;
@@ -324,11 +410,15 @@ const Sensory = (() => {
     const breathe = Math.sin((now - t0) * 0.001 * Math.PI * 2 * 1.4);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (level === 4) {
+    if (level === 5) {
       drawDreamachine(now);
       return;
     }
-    // Levels 2–3: field + pulse + patterns.
+    if (level === 2) {
+      drawSmokeFractals(now);
+      return;
+    }
+    // Levels 3–4: field + pulse + patterns.
     drawGanzfeld(now, breathe);
     drawPulseVeil(breathe);
     drawPatterns(now, breathe);
