@@ -1121,15 +1121,51 @@ def apply_vibe_settings(settings: dict) -> None:
         st.session_state.audio_sources = [item for item in settings["audio_sources"] if item in audio_ids]
 
 
-def append_vibe(picture: dict | None, music: dict | None) -> int:
+def clip_time(value) -> float | None:
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    if seconds != seconds or seconds < 0 or seconds == float("inf"):
+        return None
+    return round(seconds, 3)
+
+
+def picture_with_start(entry: dict) -> dict | None:
+    picture = entry.get("picture") if isinstance(entry.get("picture"), dict) else None
+    if not picture:
+        return None
+    picture = dict(picture)
+    start = clip_time(entry.get("video_start"))
+    end = clip_time(entry.get("video_end"))
+    if start is not None:
+        picture["video_start"] = start
+    if end is not None:
+        picture["video_end"] = end
+    return picture
+
+
+def append_vibe(
+    picture: dict | None,
+    music: dict | None,
+    video_start=None,
+    video_end=None,
+) -> int:
     entries = load_vibe_entries()
-    entries.append({
+    entry = {
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "picture": picture or {},
         "music": music or {},
         "clip": int(st.session_state.get("clip") or 0),
         "settings": vibe_settings(),
-    })
+    }
+    start = clip_time(video_start)
+    end = clip_time(video_end)
+    if start is not None:
+        entry["video_start"] = start
+    if end is not None:
+        entry["video_end"] = end
+    entries.append(entry)
     write_vibe_entries(entries)
     return len(entries)
 
@@ -1146,14 +1182,14 @@ def apply_vibe_queue() -> None:
         st.session_state.next2_audio = None
         return
     entry = entries[index]
-    picture = entry.get("picture") if isinstance(entry.get("picture"), dict) else None
+    picture = picture_with_start(entry)
     music = entry.get("music") if isinstance(entry.get("music"), dict) else None
     st.session_state.video = picture
     st.session_state.audio = music if music and music.get("id") else None
     following = entries[index + 1] if index + 1 < len(entries) else {}
     later = entries[index + 2] if index + 2 < len(entries) else {}
-    st.session_state.next_video = following.get("picture") if isinstance(following.get("picture"), dict) else None
-    st.session_state.next2_video = later.get("picture") if isinstance(later.get("picture"), dict) else None
+    st.session_state.next_video = picture_with_start(following)
+    st.session_state.next2_video = picture_with_start(later)
     st.session_state.next_audio = following.get("music") if isinstance(following.get("music"), dict) and following.get("music", {}).get("id") else None
     st.session_state.next2_audio = later.get("music") if isinstance(later.get("music"), dict) and later.get("music", {}).get("id") else None
     st.session_state.video_error = ""
@@ -1392,7 +1428,12 @@ def handle_player(event) -> None:
         if not picture or not picture.get("id"):
             st.session_state.status = "Nothing is playing to save."
         else:
-            count = append_vibe(picture, music if isinstance(music, dict) else None)
+            count = append_vibe(
+                picture,
+                music if isinstance(music, dict) else None,
+                event.get("videoStart"),
+                event.get("videoEnd"),
+            )
             st.session_state.status = f"Saved vibe {count} to {vibe_file()}."
     elif action == "music-menu":
         kind = str(event.get("kind") or "")
@@ -1409,7 +1450,7 @@ def for_player(item):
         return None
     keep = (
         "id", "title", "creator", "source_label", "license", "page",
-        "stream_url", "playback", "spotify_id",
+        "stream_url", "playback", "spotify_id", "video_start", "video_end",
     )
     out = {}
     for key in keep:
@@ -1558,7 +1599,7 @@ def main() -> None:
             vibe_path = vibe_file()
             st.caption(f"Saved vibes stay in {vibe_path}.")
             st.caption("Save vibe file copies that file to your Downloads folder so you can share it.")
-            st.caption("Each saved vibe also keeps the sensory level and the audio and visual settings.")
+            st.caption("Each saved vibe also keeps the sensory level, the audio and visual settings, and the clip start time.")
             if vibe_path.exists():
                 st.download_button(
                     "Download vibe file",

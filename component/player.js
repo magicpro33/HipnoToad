@@ -894,6 +894,19 @@
     paintFullscreen();
   }
 
+  function savedVideoStart(el) {
+    const id = String((el && el.dataset.id) || "");
+    if (!id) return null;
+    const rows = [args.video, args.upcomingVideo, args.upcomingVideo2];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (!row || String(row.id) !== id) continue;
+      const start = Number(row.video_start);
+      if (Number.isFinite(start) && start >= 0) return start;
+    }
+    return null;
+  }
+
   function armVideo(el) {
     el.addEventListener("loadedmetadata", function () {
       if (el.videoWidth === 0) {
@@ -925,11 +938,18 @@
       const clip = Number(args.clip) || 0;
       const dur = el.duration;
       let end = Infinity;
-      if (clip > 0 && isFinite(dur) && dur > clip + 12) {
-        const start = 5 + Math.random() * Math.max(0, dur - clip - 10);
+      let start = 0;
+      const saved = savedVideoStart(el);
+      if (saved !== null && isFinite(dur) && dur > 0) {
+        start = Math.max(0, Math.min(saved, Math.max(0, dur - 0.25)));
+        end = clip > 0 ? Math.min(dur, start + clip) : dur;
+        try { el.currentTime = start; } catch (error) { /* seek when the clip can */ }
+      } else if (clip > 0 && isFinite(dur) && dur > clip + 12) {
+        start = 5 + Math.random() * Math.max(0, dur - clip - 10);
         end = start + clip;
         try { el.currentTime = start; } catch (error) { end = start + clip; }
       }
+      el.dataset.clipStart = String(start);
       el.dataset.clipEnd = String(end);
       if (el === front) paintPoster();
     });
@@ -1074,6 +1094,8 @@
       reason: "click",
       video: shownVideo || args.video || null,
       audio: shownAudio || args.audio || null,
+      videoStart: Number(front.dataset.clipStart || front.currentTime || 0),
+      videoEnd: front.dataset.clipEnd || "",
       tick: Date.now(),
     });
   });
