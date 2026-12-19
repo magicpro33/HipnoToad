@@ -64,10 +64,10 @@ SENSORY = [
 # Winamp overlay and picture effect restored whenever that sensory level is selected.
 SENSORY_PRESETS = {
     1: {"visual": "corona", "trip": "trip", "opacity": 100},
-    2: {"visual": "off", "trip": "off", "opacity": 100},
-    3: {"visual": "off", "trip": "off", "opacity": 50},
-    4: {"visual": "off", "trip": "trip", "opacity": 100},
-    5: {"visual": "off", "trip": "trip", "opacity": 100},
+    2: {"visual": "off", "trip": "prism", "opacity": 50},
+    3: {"visual": "off", "trip": "invert", "opacity": 50},
+    4: {"visual": "off", "trip": "trip", "opacity": 50},
+    5: {"visual": "off", "trip": "trip", "opacity": 50},
     6: {"visual": "off", "trip": "off", "opacity": 100},
 }
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
@@ -393,6 +393,16 @@ def apply_sensory_presets() -> None:
         level = int(st.session_state.get("sensory_level") or 1)
     except (TypeError, ValueError):
         level = 1
+    if not st.session_state.get("sensory_level3_invert"):
+        # One-time reload so Level 3 picks up Invert pulse without remapping levels.
+        st.session_state.sensory_level3_invert = True
+        if level == 3:
+            st.session_state.sensory_preset_level = None
+    if not st.session_state.get("sensory_fade_prism_v1"):
+        # One-time reload so Levels 2–5 pick up the new transparency and Prism defaults.
+        st.session_state.sensory_fade_prism_v1 = True
+        if level in (2, 3, 4, 5):
+            st.session_state.sensory_preset_level = None
     if st.session_state.get("sensory_preset_level") == level:
         return
     preset = SENSORY_PRESETS.get(level, SENSORY_PRESETS[1])
@@ -995,6 +1005,21 @@ def write_vibe_entries(entries: list[dict]) -> None:
     )
 
 
+def share_vibe_file() -> Path:
+    """Copy the local vibe file to Downloads so it can be sent to someone else."""
+    source = vibe_file()
+    if not source.exists():
+        raise ValueError("No vibe file yet. Press Save vibe while a picture is playing.")
+    entries = load_vibe_entries()
+    if not entries:
+        raise ValueError("The vibe file has no saved entries yet.")
+    downloads = Path.home() / "Downloads"
+    downloads.mkdir(parents=True, exist_ok=True)
+    target = downloads / "HipnoToad-vibes.json"
+    target.write_bytes(source.read_bytes())
+    return target
+
+
 def append_vibe(picture: dict | None, music: dict | None) -> int:
     entries = load_vibe_entries()
     entries.append({
@@ -1413,19 +1438,30 @@ def main() -> None:
             take_buffered("audio", None, allow_fetch=True)
         if st.button("Play vibes", use_container_width=True):
             start_vibes()
+        if st.button("Save vibe file", use_container_width=True):
+            try:
+                saved = share_vibe_file()
+            except ValueError as exc:
+                st.session_state.status = str(exc)
+            except OSError as exc:
+                st.session_state.status = f"Could not save the vibe file: {exc}"
+            else:
+                st.session_state.status = f"Saved vibe file to {saved}. You can share that file."
+            st.rerun()
         with st.expander("Vibe files", expanded=False):
             vibe_path = vibe_file()
             st.caption(f"Saved vibes stay in {vibe_path}.")
+            st.caption("Save vibe file copies that file to your Downloads folder so you can share it.")
             if vibe_path.exists():
                 st.download_button(
-                    "Save vibe file",
+                    "Download vibe file",
                     data=vibe_path.read_bytes(),
-                    file_name="vibes.json",
+                    file_name="HipnoToad-vibes.json",
                     mime="application/json",
                     use_container_width=True,
                 )
             else:
-                st.caption("Save a vibe first, then the file can be downloaded.")
+                st.caption("Press Save vibe while a picture is playing, then save the file to share it.")
             uploaded = st.file_uploader("Load vibe file", type=["json"], key="vibe_upload")
             if uploaded is not None and st.button("Use this vibe file", use_container_width=True):
                 try:
@@ -1476,8 +1512,9 @@ def main() -> None:
             st.session_state.sensory_video_opacity_saved = int(st.session_state.sensory_video_opacity)
         st.caption(
             "Each sensory level loads its own Winamp and picture-effect defaults. "
-            "Level 1 starts with Supernova and Psychedelic. Levels 2–3 start with both off. "
-            "Levels 4–5 start with Psychedelic. Level 6 is flicker only (~10 Hz)."
+            "Level 1 starts with Supernova and Psychedelic. Level 2 starts with Prism. "
+            "Level 3 starts with Invert pulse. Levels 4–5 start with Psychedelic. "
+            "Levels 2–5 start with video transparency 50. Level 6 is flicker only (~10 Hz)."
         )
 
         with st.expander("Video", expanded=False):
