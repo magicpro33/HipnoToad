@@ -13,7 +13,7 @@
   }
 
   function videos() {
-    return [node("picture"), node("standby")].filter(Boolean);
+    return [node("picture"), node("standby"), node("later")].filter(Boolean);
   }
 
   function clear(video) {

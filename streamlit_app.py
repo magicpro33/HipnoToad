@@ -63,12 +63,12 @@ SENSORY = [
 ]
 # Winamp overlay and picture effect restored whenever that sensory level is selected.
 SENSORY_PRESETS = {
-    1: {"visual": "corona", "trip": "trip", "opacity": 100},
-    2: {"visual": "off", "trip": "prism", "opacity": 50},
-    3: {"visual": "off", "trip": "invert", "opacity": 50},
-    4: {"visual": "off", "trip": "trip", "opacity": 50},
-    5: {"visual": "off", "trip": "trip", "opacity": 50},
-    6: {"visual": "off", "trip": "off", "opacity": 100},
+    1: {"visual": "corona", "trip": "trip", "opacity": 100, "show_video": False},
+    2: {"visual": "off", "trip": "prism", "opacity": 50, "show_video": True},
+    3: {"visual": "off", "trip": "invert", "opacity": 50, "show_video": True},
+    4: {"visual": "off", "trip": "trip", "opacity": 50, "show_video": True},
+    5: {"visual": "off", "trip": "trip", "opacity": 50, "show_video": True},
+    6: {"visual": "off", "trip": "off", "opacity": 100, "show_video": False},
 }
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
@@ -403,11 +403,17 @@ def apply_sensory_presets() -> None:
         st.session_state.sensory_fade_prism_v1 = True
         if level in (2, 3, 4, 5):
             st.session_state.sensory_preset_level = None
+    if not st.session_state.get("sensory_show_video_v1"):
+        # One-time reload so Levels 2–5 start with the picture showing.
+        st.session_state.sensory_show_video_v1 = True
+        if level in (2, 3, 4, 5):
+            st.session_state.sensory_preset_level = None
     if st.session_state.get("sensory_preset_level") == level:
         return
     preset = SENSORY_PRESETS.get(level, SENSORY_PRESETS[1])
     st.session_state.visual = preset["visual"]
     st.session_state.trip = preset["trip"]
+    st.session_state.sensory_show_video = bool(preset.get("show_video"))
     opacity = int(preset.get("opacity", 100))
     st.session_state.sensory_video_opacity_saved = opacity
     # Widget keys can be set only before the transparency slider is created.
@@ -1662,7 +1668,8 @@ def main() -> None:
             "Each sensory level loads its own Winamp and picture-effect defaults. "
             "Level 1 starts with Supernova and Psychedelic. Level 2 starts with Prism. "
             "Level 3 starts with Invert pulse. Levels 4–5 start with Psychedelic. "
-            "Levels 2–5 start with video transparency 50. Level 6 is flicker only (~10 Hz)."
+            "Levels 2–5 start with the picture showing and video transparency 50. "
+            "Level 6 is flicker only (~10 Hz)."
         )
 
         with st.expander("Video", expanded=False):
