@@ -409,6 +409,13 @@
     }, limit);
   }
 
+  function pointVideo(el, item) {
+    const url = item && item.stream_url ? item.stream_url : "";
+    if (url.indexOf("/local-clip?") >= 0) el.crossOrigin = "anonymous";
+    else el.removeAttribute("crossorigin");
+    el.src = url;
+  }
+
   function loadFront(video) {
     playedAhead = false;
     leftVideoId = "";
@@ -423,7 +430,7 @@
     front.style.filter = "";
     front.style.transform = "";
     front.style.zIndex = "";
-    front.src = video.stream_url;
+    pointVideo(front, video);
     paintPoster();
     if (unlocked && !held) playEl(front);
   }
@@ -583,7 +590,7 @@
     el.dataset.id = String(item.id);
     el.muted = true;
     el.preload = "auto";
-    el.src = item.stream_url;
+    pointVideo(el, item);
     try { el.load(); } catch (error) { /* buffering */ }
   }
 

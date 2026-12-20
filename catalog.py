@@ -167,7 +167,7 @@ CC_TAGS = {
 EARLY_GENRES = {"anything", "jazz", "blues", "classical", "folk", "country", "pop", "soundtrack", "world"}
 
 PICTURES = [
-    ("folder", "My movies", "Muted MP4 and MKV files from a folder on this computer."),
+    ("folder", "My movies", "Video clips from a folder you choose on this computer."),
     ("mix", "Mixed reel", "Any picture source you have turned on."),
     ("shorts", "Shorts & clips", "Prelinger films, silent pictures, Commons clips, newsreels, and stock if you added a key."),
     ("movies", "Open movies", "Openly licensed films, government films, silent pictures, and Archive films from 1912–1965."),

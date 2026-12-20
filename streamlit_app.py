@@ -6,12 +6,16 @@ Run locally:  streamlit run streamlit_app.py
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import mimetypes
 import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import streamlit as st
 import streamlit.components.v1 as components
@@ -284,6 +288,185 @@ def remember(item) -> None:
     st.session_state.recent = st.session_state.recent[:16]
 
 
+LOCAL_VIDEO_EXTS = {".mp4", ".webm", ".m4v", ".mov", ".mkv"}
+_local_lock = threading.Lock()
+_local_files: dict[str, Path] = {}
+_local_server: ThreadingHTTPServer | None = None
+_local_port = 0
+
+
+def movie_folder() -> Path | None:
+    raw = str(catalog.load_config().get("movie_folder") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    return path if path.is_dir() else None
+
+
+def save_movie_folder(folder: str) -> None:
+    cfg = catalog.load_config()
+    cfg["movie_folder"] = str(folder or "").strip()
+    catalog.save_config(cfg)
+
+
+def local_clip_id(path: Path, root: Path) -> str:
+    relative = path.resolve().relative_to(root.resolve()).as_posix()
+    digest = hashlib.sha1(relative.encode("utf-8")).hexdigest()[:16]
+    return "local:" + digest
+
+
+def list_local_clips() -> list[Path]:
+    root = movie_folder()
+    if root is None:
+        return []
+    found = []
+    for path in root.rglob("*"):
+        if path.is_file() and path.suffix.lower() in LOCAL_VIDEO_EXTS:
+            found.append(path)
+    found.sort(key=lambda item: str(item).lower())
+    return found
+
+
+class LocalClipHandler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args) -> None:
+        return
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path != "/local-clip":
+            self.send_error(404)
+            return
+        clip_id = (parse_qs(parsed.query).get("id") or [""])[0]
+        with _local_lock:
+            path = _local_files.get(clip_id)
+        root = movie_folder()
+        if path is None or root is None or not path.is_file():
+            self.send_error(404)
+            return
+        try:
+            path.resolve().relative_to(root.resolve())
+        except ValueError:
+            self.send_error(403)
+            return
+        size = path.stat().st_size
+        start = 0
+        end = size - 1
+        status = 200
+        header = self.headers.get("Range") or ""
+        if header.startswith("bytes=") and size:
+            span = header.split("=", 1)[1].split(",")[0]
+            left, _, right = span.partition("-")
+            try:
+                if left:
+                    start = max(0, int(left))
+                if right:
+                    end = min(size - 1, int(right))
+            except ValueError:
+                start, end = 0, size - 1
+            if start > end or start >= size:
+                self.send_error(416)
+                return
+            status = 206
+        length = max(0, end - start + 1)
+        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.end_headers()
+        with path.open("rb") as handle:
+            handle.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = handle.read(min(1024 * 256, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+
+def ensure_local_server() -> int:
+    global _local_server, _local_port
+    with _local_lock:
+        if _local_server is not None:
+            return _local_port
+        server = ThreadingHTTPServer(("127.0.0.1", 0), LocalClipHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        _local_server = server
+        _local_port = int(server.server_address[1])
+        return _local_port
+
+
+def local_item(path: Path, root: Path) -> dict:
+    clip_id = local_clip_id(path, root)
+    with _local_lock:
+        _local_files[clip_id] = path
+    port = ensure_local_server()
+    return {
+        "id": clip_id,
+        "title": path.stem,
+        "creator": path.parent.name,
+        "source_label": "Local folder",
+        "license": "Local file",
+        "page": "",
+        "stream_url": f"http://127.0.0.1:{port}/local-clip?id={clip_id}",
+        "playback": "stream",
+    }
+
+
+def pick_local_video(exclude: str = "") -> dict:
+    root = movie_folder()
+    if root is None:
+        raise catalog.ProviderError("Choose a folder of video clips.")
+    clips = list_local_clips()
+    if not clips:
+        raise catalog.ProviderError("That folder has no video clips.")
+    banned = {part.strip() for part in str(exclude or "").split(",") if part.strip()}
+    choices = [path for path in clips if local_clip_id(path, root) not in banned] or clips
+    import random
+
+    return local_item(random.choice(choices), root)
+
+
+def refresh_local_picture(picture: dict | None) -> dict | None:
+    if not isinstance(picture, dict):
+        return picture
+    clip_id = str(picture.get("id") or "")
+    if not clip_id.startswith("local:"):
+        return picture
+    root = movie_folder()
+    if root is None:
+        return picture
+    for path in list_local_clips():
+        if local_clip_id(path, root) == clip_id:
+            fresh = local_item(path, root)
+            picture = dict(picture)
+            picture["stream_url"] = fresh["stream_url"]
+            return picture
+    return picture
+
+
+def choose_movie_folder() -> str:
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+    except Exception:
+        return ""
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    chosen = filedialog.askdirectory(title="Choose a folder of video clips")
+    root.destroy()
+    return str(chosen or "")
+
+
 def generated_item() -> dict:
     return {
         "id": "generated:" + str(st.session_state.seq),
@@ -458,6 +641,13 @@ def take_pending_music() -> None:
         apply_vibe_settings(pending_vibe)
     else:
         apply_sensory_presets()
+    try:
+        level_now = int(st.session_state.get("sensory_level") or 1)
+    except (TypeError, ValueError):
+        level_now = 1
+    if level_now >= 6:
+        # Closed-eye flicker stays without the picture, including after a saved vibe.
+        st.session_state.sensory_show_video = False
     if playlist_id and st.session_state.soundtrack == "playlist":
         apply_menu_playlist(playlist_id)
 
@@ -585,6 +775,11 @@ def normalize_item(kind: str, item: dict) -> dict:
 
 
 def run_pick(query: dict) -> tuple[int, dict]:
+    if str(query.get("kind") or "") == "video" and str(query.get("picture") or "") == "folder":
+        try:
+            return 200, {"video": pick_local_video(str(query.get("exclude") or ""))}
+        except Exception as exc:
+            return 502, {"error": str(exc)}
     try:
         return catalog.do_pick(query)
     except Exception as exc:
@@ -878,6 +1073,7 @@ def playback_signature() -> tuple:
         st.session_state.soundtrack,
         tuple(st.session_state.video_sources),
         tuple(st.session_state.audio_sources),
+        str(catalog.load_config().get("movie_folder") or ""),
     )
 
 
@@ -1038,6 +1234,7 @@ def vibe_settings() -> dict:
         "sensory_show_video": bool(st.session_state.get("sensory_show_video")),
         "sensory_video_opacity": int(opacity or 0),
         "picture_mode": str(st.session_state.get("picture_mode") or "mix"),
+        "movie_folder": str(catalog.load_config().get("movie_folder") or ""),
         "clip": int(st.session_state.get("clip") or 0),
         "visual": str(st.session_state.get("visual") or "off"),
         "visual_amount": int(st.session_state.get("visual_amount") or 0),
@@ -1080,10 +1277,12 @@ def apply_vibe_settings(settings: dict) -> None:
     if opacity is not None:
         st.session_state.sensory_video_opacity_saved = opacity
         st.session_state.sensory_video_opacity = opacity
-    pictures = {row[0] for row in catalog.PICTURES if row[0] != "folder"}
+    pictures = {row[0] for row in catalog.PICTURES}
     picture_mode = str(settings.get("picture_mode") or "")
     if picture_mode in pictures:
         st.session_state.picture_mode = picture_mode
+    if "movie_folder" in settings:
+        save_movie_folder(str(settings.get("movie_folder") or ""))
     clip = whole("clip", 0, 100000)
     if clip in {row[0] for row in CLIPS}:
         st.session_state.clip = clip
@@ -1142,6 +1341,7 @@ def picture_with_start(entry: dict) -> dict | None:
     if not picture:
         return None
     picture = dict(picture)
+    picture = refresh_local_picture(picture) or picture
     start = clip_time(entry.get("video_start"))
     end = clip_time(entry.get("video_end"))
     if start is not None:
@@ -1560,7 +1760,7 @@ def main() -> None:
         st.session_state.form_playlist = st.session_state.pop("pending_playlist")
 
     genres = dict(catalog.GENRES)
-    pictures = [row for row in catalog.PICTURES if row[0] != "folder"]
+    pictures = list(catalog.PICTURES)
     picture_names = {row[0]: row[1] for row in pictures}
     picture_blurbs = {row[0]: row[2] for row in pictures}
     sources = catalog.SOURCES
@@ -1669,12 +1869,31 @@ def main() -> None:
             "Level 1 starts with Supernova and Psychedelic. Level 2 starts with Prism. "
             "Level 3 starts with Invert pulse. Levels 4–5 start with Psychedelic. "
             "Levels 2–5 start with the picture showing and video transparency 50. "
-            "Level 6 is flicker only (~10 Hz)."
+            "Level 6 is flicker only (~10 Hz), with the picture off."
         )
 
         with st.expander("Video", expanded=False):
             st.selectbox("Picture", list(picture_names), format_func=lambda item: picture_names[item], key="picture_mode")
             st.caption(picture_blurbs.get(st.session_state.picture_mode, ""))
+            if st.session_state.picture_mode == "folder":
+                current_folder = str(catalog.load_config().get("movie_folder") or "")
+                if st.button("Choose folder", use_container_width=True):
+                    chosen = choose_movie_folder()
+                    if chosen:
+                        save_movie_folder(chosen)
+                        st.session_state.status = f"Playing clips from {chosen}."
+                        st.rerun()
+                typed = st.text_input("Folder path", value=current_folder)
+                if typed.strip() and typed.strip() != current_folder:
+                    folder = Path(typed.strip()).expanduser()
+                    if folder.is_dir():
+                        save_movie_folder(str(folder))
+                        st.session_state.status = f"Playing clips from {folder}."
+                        st.rerun()
+                    else:
+                        st.caption("That folder was not found.")
+                elif current_folder:
+                    st.caption(current_folder)
             st.selectbox("Length", [row[0] for row in CLIPS], format_func=lambda item: dict(CLIPS)[item], key="clip")
             st.selectbox("Winamp overlay", list(dict(VISUALS)), format_func=lambda item: dict(VISUALS)[item], key="visual")
             st.slider("Overlay strength", 0, 100, key="visual_amount")
@@ -1793,7 +2012,7 @@ def main() -> None:
             tripSpeed=float(st.session_state.trip_speed) / 100.0,
             tripColorizeBw=bool(st.session_state.trip_colorize_bw),
             sensoryLevel=int(st.session_state.sensory_level or 1),
-            sensoryShowVideo=bool(st.session_state.sensory_show_video),
+            sensoryShowVideo=bool(st.session_state.sensory_show_video) and int(st.session_state.sensory_level or 1) < 6,
             sensoryVideoOpacity=float(
                 st.session_state.get(
                     "sensory_video_opacity",
