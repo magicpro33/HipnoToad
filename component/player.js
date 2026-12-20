@@ -1213,6 +1213,12 @@
     document.getElementById("next-picture").textContent = playing ? "Next vibe" : "Next picture";
     document.getElementById("next-song").textContent = playing ? "Previous vibe" : "Next song";
     document.getElementById("new-pair").textContent = playing ? "Stop Vibe" : "New pair";
+    document.getElementById("save-vibe").hidden = playing;
+    if (playing) {
+      const musicPick = document.getElementById("music-pick");
+      musicPick.hidden = true;
+      closePick(musicPick);
+    }
   }
 
   document.getElementById("next-picture").addEventListener("click", function () {
