@@ -69,6 +69,7 @@
   let held = false;
   let playedAhead = false;
   let playedAudioAhead = false;
+  let vibeSync = false;
   let leftVideoId = "";
   let leftAudioId = "";
   let revealToken = 0;
@@ -306,7 +307,7 @@
     return null;
   }
 
-  function promoteVideo(item, fromServer, incomingEl) {
+  function promoteVideo(item, fromServer, incomingEl, deferPlay) {
     stagingId = "";
     const outgoing = front;
     const incoming = incomingEl || elementHoldingVideo(item) || back;
@@ -341,7 +342,7 @@
       release(outgoing);
     }
     applyVolumes();
-    if (unlocked && !held) playEl(incoming);
+    if (!deferPlay && unlocked && !held) playEl(incoming);
     else incoming.pause();
     line(pictureLine, "Picture", item);
     paintPoster();
@@ -465,7 +466,7 @@
       playedAhead = false;
       leftVideoId = "";
       shownVideo = video;
-      if (unlocked && !held && front.paused && front.getAttribute("src") && !front.error) playEl(front);
+      if (unlocked && !held && !vibeSync && front.paused && front.getAttribute("src") && !front.error) playEl(front);
       return;
     }
     if (playedAhead && leftVideoId && String(video.id) === String(leftVideoId)) return;
@@ -499,7 +500,7 @@
     return null;
   }
 
-  function promoteAudio(item, fromServer) {
+  function promoteAudio(item, fromServer, deferPlay) {
     if (!fromServer) leftAudioId = String(audioId || "");
     music.pause();
     const previous = music;
@@ -513,7 +514,7 @@
     playedAudioAhead = !fromServer;
     release(previous);
     applyVolumes();
-    if (unlocked && !held) playEl(music);
+    if (!deferPlay && unlocked && !held) playEl(music);
     else music.pause();
     line(musicLine, "Music", item);
     if (window.Visuals) Visuals.tap(music);
@@ -559,7 +560,7 @@
     }
     if (!force && String(audio.id) === String(audioId)) {
       shownAudio = audio;
-      if (unlocked && !held && !spotifyOn && music.paused && music.getAttribute("src")) playEl(music);
+      if (unlocked && !held && !vibeSync && !spotifyOn && music.paused && music.getAttribute("src")) playEl(music);
       return;
     }
     const audioReady = [musicNext, musicLater].find(function (el) {
@@ -658,6 +659,106 @@
 
   function bufferedVideo(item) {
     return Boolean(item && item.stream_url && elementHoldingVideo(item));
+  }
+
+  let vibeWait = 0;
+
+  function vibeVideoReady(item) {
+    const el = elementHoldingVideo(item);
+    if (!el || el.error || el.readyState < 3 || !(el.videoWidth > 0) || el.seeking) return false;
+    const start = Number(item.video_start);
+    if (Number.isFinite(start) && start > 0.15 && Math.abs(el.currentTime - start) > 0.6) {
+      try { el.currentTime = start; } catch (error) { /* seek when the clip can */ }
+      return false;
+    }
+    return true;
+  }
+
+  function vibeAudioReady(item) {
+    if (!item || !item.id) return true;
+    if (item.playback === "spotify" || item.playback === "spotify-playlist") return true;
+    if (!item.stream_url) return true;
+    const el = elementHoldingAudio(item);
+    return Boolean(el && !el.error && el.readyState >= 3);
+  }
+
+  function playVibeTogether(videoEl, audioEl) {
+    let started = false;
+    const ready = function () {
+      const videoOk = !videoEl || (!videoEl.error && videoEl.readyState >= 3 && !videoEl.seeking);
+      const audioOk = !audioEl || (!audioEl.error && audioEl.readyState >= 3);
+      return videoOk && audioOk;
+    };
+    const start = function (force) {
+      if (started || held) return;
+      if (!force && !ready()) return;
+      started = true;
+      vibeSync = false;
+      if (videoEl) playEl(videoEl);
+      if (audioEl) playEl(audioEl);
+      applyVolumes();
+    };
+    if (videoEl) videoEl.addEventListener("canplay", function () { start(false); });
+    if (audioEl) audioEl.addEventListener("canplay", function () { start(false); });
+    start(false);
+    setTimeout(function () { start(true); }, 2500);
+  }
+
+  function beginBufferedVibe(video, audio) {
+    const videoEl = elementHoldingVideo(video);
+    if (!videoEl) return false;
+    if (audio && audio.stream_url && audio.playback !== "spotify" && audio.playback !== "spotify-playlist" && !elementHoldingAudio(audio)) {
+      return false;
+    }
+    held = false;
+    vibeSync = true;
+    promoteVideo(video, false, videoEl, true);
+    let audioEl = null;
+    if (audio && audio.stream_url) {
+      promoteAudio(audio, false, true);
+      audioEl = music;
+    } else if (audio && (audio.playback === "spotify" || audio.playback === "spotify-playlist")) {
+      leftAudioId = String(audioId || "");
+      applyAudio(audio, true);
+      playedAudioAhead = true;
+      line(musicLine, "Music", audio);
+    }
+    playVibeTogether(front, audioEl);
+    sendQuiet("next-video", video);
+    return true;
+  }
+
+  function goNextVibe() {
+    if (pending || vibeWait) return;
+    const video = args.upcomingVideo;
+    const audio = args.upcomingAudio;
+    if (!video || !video.id) {
+      send("next-video", "click");
+      return;
+    }
+    const tryStart = function () {
+      if (!vibeVideoReady(video) || !vibeAudioReady(audio)) return false;
+      if (vibeWait) {
+        clearInterval(vibeWait);
+        vibeWait = 0;
+      }
+      statusLine.textContent = "";
+      return beginBufferedVibe(video, audio);
+    };
+    if (tryStart()) return;
+    statusLine.textContent = "Buffering the next vibe…";
+    primeVideo(null);
+    primeAudio(null);
+    vibeWait = setInterval(function () {
+      if (tryStart()) return;
+    }, 120);
+    setTimeout(function () {
+      if (!vibeWait) return;
+      clearInterval(vibeWait);
+      vibeWait = 0;
+      statusLine.textContent = "";
+      if (!beginBufferedVibe(video, audio)) send("next-video", "click");
+    }, 10000);
   }
 
   function goNextVideo(reason) {
@@ -892,7 +993,7 @@
     paintPick("music-pick", args.musicMenu || {});
     paintVolume();
     applyPictureOpacity();
-    statusLine.textContent = pending ? pendingNote : (args.error || "");
+    statusLine.textContent = pending ? pendingNote : (vibeWait ? "Buffering the next vibe…" : (args.error || ""));
     if (unlocked && (pictureReady() || soundReady())) veil.hidden = true;
     const showing = Boolean(front.getAttribute("src") && !front.error);
     if (unlocked && !pictureReady() && !showing) loading.hidden = false;
@@ -986,7 +1087,7 @@
         }
       }
       paintPoster();
-      if (!unlocked || held || el !== front || !front.paused) return;
+      if (!unlocked || held || vibeSync || el !== front || !front.paused) return;
       playEl(front);
     });
     el.addEventListener("waiting", function () {
@@ -1045,7 +1146,7 @@
       });
     });
     el.addEventListener("canplay", function () {
-      if (!unlocked || held || el !== music || !music.paused || spotifyOn) return;
+      if (!unlocked || held || vibeSync || el !== music || !music.paused || spotifyOn) return;
       playEl(music);
     });
     el.addEventListener("playing", function () {
@@ -1116,7 +1217,7 @@
 
   document.getElementById("next-picture").addEventListener("click", function () {
     if (args.vibePlay) {
-      send("next-video", "click");
+      goNextVibe();
       return;
     }
     goNextVideo("click");

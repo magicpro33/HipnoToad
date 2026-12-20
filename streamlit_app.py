@@ -125,7 +125,7 @@ def ensure_state() -> None:
         st.session_state.audio_sources = audios
         st.session_state.catalog_generation = catalog.VIDEO_CATALOG
     defaults = {
-        "genre": "electronic",
+        "genre": "anything",
         "custom": "",
         "picture_mode": "mix",
         "clip": 180,
@@ -1083,6 +1083,10 @@ def sync_buffer_signature() -> None:
     st.session_state.buffer_sig = signature
     if previous is None or previous == signature:
         return
+    # A saved vibe restores its own music and picture settings. Those changes
+    # must not clear the vibe queue or stop the rest of the saved clips.
+    if st.session_state.get("vibe_playing"):
+        return
     music_changed = (
         previous[0] != signature[0]
         or previous[1] != signature[1]
@@ -1244,7 +1248,7 @@ def vibe_settings() -> dict:
         "picture_volume": int(st.session_state.get("picture_volume") or 0),
         "auto_video": bool(st.session_state.get("auto_video")),
         "video_sources": list(st.session_state.get("video_sources") or []),
-        "genre": str(st.session_state.get("genre") or "electronic"),
+        "genre": str(st.session_state.get("genre") or "anything"),
         "custom": str(st.session_state.get("custom") or ""),
         "soundtrack": str(st.session_state.get("soundtrack") or "free"),
         "music_volume": int(st.session_state.get("music_volume") or 0),
@@ -1616,11 +1620,14 @@ def handle_player(event) -> None:
                 st.session_state.next2_video = None
                 invalidate_slot("next2_video")
             if str(current.get("id") or "") == bad_id:
-                replacement = st.session_state.get("next_video")
-                if replacement:
-                    take_buffered("video", None, allow_fetch=True)
+                if st.session_state.get("vibe_playing"):
+                    advance_vibe()
                 else:
-                    fetch("video")
+                    replacement = st.session_state.get("next_video")
+                    if replacement:
+                        take_buffered("video", None, allow_fetch=True)
+                    else:
+                        fetch("video")
             else:
                 kick_buffer("next_video")
                 kick_buffer("next2_video")
@@ -1771,7 +1778,7 @@ def main() -> None:
     player_slot = st.container()
     take_pending_music()
     sync_buffer_signature()
-    if st.session_state.pop("want_style_song", False):
+    if st.session_state.pop("want_style_song", False) and not st.session_state.get("vibe_playing"):
         fetch("audio")
     adopt_opening()
     adopt_buffers()

@@ -2249,7 +2249,7 @@ def clean_player(raw: dict) -> dict:
         clip = 60
     visual = raw.get("visual") if raw.get("visual") in visuals else ("corona" if raw.get("visual") == "cubes" else "off")
     return {
-        "genre": raw.get("genre") if raw.get("genre") in genres else "electronic",
+        "genre": raw.get("genre") if raw.get("genre") in genres else "anything",
         "custom": str(raw.get("custom") or "")[:40],
         "pictureMode": raw.get("pictureMode") if raw.get("pictureMode") in pictures else "mix",
         "clip": clip if clip in (0, 60, 180, 480) else 60,
