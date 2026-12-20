@@ -597,10 +597,10 @@
 
   function syncQueues() {
     videoQueue = [args.upcomingVideo, args.upcomingVideo2].filter(function (item) {
-      return item && item.id && String(item.id) !== String(videoId);
+      return item && item.id && (args.vibePlay || String(item.id) !== String(videoId));
     });
     audioQueue = [args.upcomingAudio, args.upcomingAudio2].filter(function (item) {
-      return item && item.id && String(item.id) !== String(audioId);
+      return item && item.id && (args.vibePlay || String(item.id) !== String(audioId));
     });
   }
 
@@ -626,7 +626,7 @@
   function primeAudio(item) {
     const wanted = (item ? [item] : audioQueue).filter(function (row) {
       return row && row.stream_url && row.playback !== "spotify" && row.playback !== "spotify-playlist"
-        && String(row.id) !== String(audioId);
+        && (args.vibePlay || String(row.id) !== String(audioId));
     });
     if (!item) {
       audioQueue.forEach(function (row) {
@@ -689,19 +689,28 @@
       const audioOk = !audioEl || (!audioEl.error && audioEl.readyState >= 3);
       return videoOk && audioOk;
     };
-    const start = function (force) {
-      if (started || held) return;
-      if (!force && !ready()) return;
+    const start = function () {
+      if (started || held || !ready()) return;
       started = true;
       vibeSync = false;
+      if (audioEl) {
+        try { audioEl.currentTime = 0; } catch (error) { /* start the song from the beginning */ }
+      }
       if (videoEl) playEl(videoEl);
       if (audioEl) playEl(audioEl);
       applyVolumes();
     };
-    if (videoEl) videoEl.addEventListener("canplay", function () { start(false); });
-    if (audioEl) audioEl.addEventListener("canplay", function () { start(false); });
-    start(false);
-    setTimeout(function () { start(true); }, 2500);
+    if (videoEl) videoEl.addEventListener("canplay", start);
+    if (audioEl) audioEl.addEventListener("canplay", start);
+    start();
+    const retry = setInterval(function () {
+      if (started) {
+        clearInterval(retry);
+        return;
+      }
+      start();
+    }, 80);
+    setTimeout(function () { clearInterval(retry); }, 12000);
   }
 
   function beginBufferedVibe(video, audio, action) {
@@ -754,10 +763,13 @@
     }, 120);
     setTimeout(function () {
       if (!vibeWait) return;
-      clearInterval(vibeWait);
-      vibeWait = 0;
-      statusLine.textContent = "";
-      if (!beginBufferedVibe(video, audio)) send("next-video", "click");
+      if (vibeVideoReady(video) && vibeAudioReady(audio) && beginBufferedVibe(video, audio)) {
+        clearInterval(vibeWait);
+        vibeWait = 0;
+        statusLine.textContent = "";
+        return;
+      }
+      statusLine.textContent = "Still buffering the next vibe…";
     }, 10000);
   }
 
@@ -1068,7 +1080,8 @@
       if (!isFinite(end)) return;
       if (el.currentTime < end - 0.25) return;
       el.dataset.clipEnd = "Infinity";
-      if (args.autoVideo && !held) goNextVideo("ended");
+      if (args.vibePlay && !held) goNextVibe();
+      else if (args.autoVideo && !held) goNextVideo("ended");
       else el.pause();
     });
     el.addEventListener("loadeddata", function () {
@@ -1098,7 +1111,8 @@
     });
     el.addEventListener("ended", function () {
       if (el !== front) return;
-      if (args.autoVideo && !held) goNextVideo("ended");
+      if (args.vibePlay && !held) goNextVibe();
+      else if (args.autoVideo && !held) goNextVideo("ended");
     });
     el.addEventListener("error", function () {
       const token = el._hipnoToken || 0;
@@ -1120,7 +1134,8 @@
         if (!el.getAttribute("src")) return;
         if (!videoId || String(videoId).indexOf("generated") === 0) return;
         if (stageFails > 4) return;
-        goNextVideo("error");
+        if (args.vibePlay) goNextVibe();
+        else goNextVideo("error");
       });
     });
   }
@@ -1128,6 +1143,7 @@
   function armMusic(el) {
     el.addEventListener("ended", function () {
       if (el !== music) return;
+      if (args.vibePlay) return;
       if (args.autoAudio && (args.soundtrack || "free") === "free") goNextAudio("ended");
     });
     el.addEventListener("error", function () {
@@ -1142,6 +1158,7 @@
         }
         if (!el.getAttribute("src")) return;
         if (!audioId || spotifyOn) return;
+        if (args.vibePlay) return;
         goNextAudio("error");
       });
     });

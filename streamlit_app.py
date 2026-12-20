@@ -1735,11 +1735,17 @@ def upcoming_item(slot: str, current):
     item = st.session_state.get(slot)
     if not item:
         return None
-    if current and str(item.get("id") or "") == str(current.get("id") or ""):
+    # A later vibe can reuse the same picture or song. Still send it so that
+    # vibe can buffer and restart that file when it begins.
+    if (
+        current
+        and str(item.get("id") or "") == str(current.get("id") or "")
+        and not st.session_state.get("vibe_playing")
+    ):
         return None
     if "video" in slot and st.session_state.picture_mode == "generated" and not st.session_state.get("vibe_playing"):
         return None
-    if slot.startswith("next2"):
+    if slot.startswith("next2") and not st.session_state.get("vibe_playing"):
         kind = slot_kind(slot)
         first = st.session_state.get(first_slot(kind)) or {}
         if first and str(item.get("id") or "") == str(first.get("id") or ""):
