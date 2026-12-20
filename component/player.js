@@ -899,6 +899,7 @@
     else if (!pending && (pictureReady() || showing)) loading.hidden = true;
     paintPoster();
     paintFullscreen();
+    paintVibeButtons();
   }
 
   function savedVideoStart(el) {
@@ -1106,8 +1107,27 @@
       tick: Date.now(),
     });
   });
-  document.getElementById("next-picture").addEventListener("click", function () { goNextVideo("click"); });
-  document.getElementById("next-song").addEventListener("click", function () { goNextAudio("click"); });
+  function paintVibeButtons() {
+    const playing = Boolean(args.vibePlay);
+    document.getElementById("next-picture").textContent = playing ? "Next vibe" : "Next picture";
+    document.getElementById("next-song").textContent = playing ? "Previous vibe" : "Next song";
+    document.getElementById("new-pair").textContent = playing ? "Stop Vibe" : "New pair";
+  }
+
+  document.getElementById("next-picture").addEventListener("click", function () {
+    if (args.vibePlay) {
+      send("next-video", "click");
+      return;
+    }
+    goNextVideo("click");
+  });
+  document.getElementById("next-song").addEventListener("click", function () {
+    if (args.vibePlay) {
+      send("previous-vibe", "click");
+      return;
+    }
+    goNextAudio("click");
+  });
   function failStaged(id) {
     stagingId = "";
     stageFails += 1;
@@ -1129,7 +1149,13 @@
     });
   }
 
-  document.getElementById("new-pair").addEventListener("click", function () { goNewPair(); });
+  document.getElementById("new-pair").addEventListener("click", function () {
+    if (args.vibePlay) {
+      send("stop-vibe", "click");
+      return;
+    }
+    goNewPair();
+  });
   let chromeTimer = 0;
   let peekTimer = 0;
   let chromeQuietUntil = 0;

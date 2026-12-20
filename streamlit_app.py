@@ -1430,6 +1430,28 @@ def advance_vibe() -> None:
     apply_vibe_queue()
 
 
+def previous_vibe() -> None:
+    if not st.session_state.get("vibe_playing"):
+        return
+    index = int(st.session_state.get("vibe_index") or 0)
+    if index <= 0:
+        st.session_state.status = "This is the first vibe."
+        return
+    st.session_state.vibe_index = index - 1
+    apply_vibe_queue()
+
+
+def stop_vibe() -> None:
+    st.session_state.vibe_playing = False
+    st.session_state.vibe_entries = []
+    st.session_state.vibe_index = 0
+    st.session_state.next_video = None
+    st.session_state.next2_video = None
+    st.session_state.next_audio = None
+    st.session_state.next2_audio = None
+    st.session_state.status = "Vibe playback stopped."
+
+
 def shift_queue(kind: str) -> None:
     first = first_slot(kind)
     second = second_slot(kind)
@@ -1608,6 +1630,10 @@ def handle_player(event) -> None:
         take_buffered("video", event, allow_fetch=True)
     elif action == "refill-video":
         take_buffered("video", event, allow_fetch=False)
+    elif action == "previous-vibe":
+        previous_vibe()
+    elif action == "stop-vibe":
+        stop_vibe()
     elif action == "next-audio":
         take_buffered("audio", event, allow_fetch=True)
     elif action == "refill-audio":
