@@ -511,6 +511,7 @@
     else musicNext = previous;
     audioId = item.id;
     shownAudio = item;
+    music.dataset.id = String(item.id);
     playedAudioAhead = !fromServer;
     release(previous);
     applyVolumes();
@@ -580,6 +581,7 @@
     audioId = audio.id;
     shownAudio = audio;
     stamp(music);
+    music.dataset.id = String(audio.id);
     music.src = audio.stream_url;
     if (unlocked && !held) playEl(music);
   }
@@ -662,9 +664,22 @@
   }
 
   let vibeWait = 0;
+  let vibeStartedSeq = 0;
+
+  function vibeVideoElement(item) {
+    if (!item || !item.id) return null;
+    if (String(front.dataset.id || "") === String(item.id) && front.getAttribute("src") && !front.error) return front;
+    return elementHoldingVideo(item);
+  }
+
+  function vibeAudioElement(item) {
+    if (!item || !item.id) return null;
+    if (String(music.dataset.id || audioId || "") === String(item.id) && music.getAttribute("src") && !music.error) return music;
+    return elementHoldingAudio(item);
+  }
 
   function vibeVideoReady(item) {
-    const el = elementHoldingVideo(item);
+    const el = vibeVideoElement(item);
     if (!el || el.error || el.readyState < 3 || !(el.videoWidth > 0) || el.seeking) return false;
     const start = Number(item.video_start);
     if (Number.isFinite(start) && start > 0.15 && Math.abs(el.currentTime - start) > 0.6) {
@@ -678,7 +693,7 @@
     if (!item || !item.id) return true;
     if (item.playback === "spotify" || item.playback === "spotify-playlist") return true;
     if (!item.stream_url) return true;
-    const el = elementHoldingAudio(item);
+    const el = vibeAudioElement(item);
     return Boolean(el && !el.error && el.readyState >= 3);
   }
 
@@ -714,17 +729,37 @@
   }
 
   function beginBufferedVibe(video, audio, action) {
-    const videoEl = elementHoldingVideo(video);
+    const videoEl = vibeVideoElement(video);
     if (!videoEl) return false;
-    if (audio && audio.stream_url && audio.playback !== "spotify" && audio.playback !== "spotify-playlist" && !elementHoldingAudio(audio)) {
+    const audioElReady = audio && audio.stream_url ? vibeAudioElement(audio) : null;
+    if (audio && audio.stream_url && audio.playback !== "spotify" && audio.playback !== "spotify-playlist" && !audioElReady) {
       return false;
     }
     held = false;
     vibeSync = true;
-    promoteVideo(video, false, videoEl, true);
+    if (videoEl !== front) promoteVideo(video, false, videoEl, true);
+    else {
+      videoId = video.id;
+      shownVideo = video;
+      playedAhead = true;
+      leftVideoId = String(video.id);
+    }
+    const saved = Number(video.video_start);
+    if (Number.isFinite(saved) && saved >= 0) {
+      try { front.currentTime = saved; } catch (error) { /* seek when the clip can */ }
+      front.dataset.clipStart = String(saved);
+    }
     let audioEl = null;
     if (audio && audio.stream_url) {
-      promoteAudio(audio, false, true);
+      if (audioElReady && audioElReady !== music) promoteAudio(audio, false, true);
+      else {
+        audioId = audio.id;
+        shownAudio = audio;
+        music.dataset.id = String(audio.id);
+        playedAudioAhead = true;
+        leftAudioId = String(audio.id);
+        music.pause();
+      }
       audioEl = music;
     } else if (audio && (audio.playback === "spotify" || audio.playback === "spotify-playlist")) {
       leftAudioId = String(audioId || "");
@@ -733,6 +768,7 @@
       line(musicLine, "Music", audio);
     }
     playVibeTogether(front, audioEl);
+    vibeStartedSeq = (Number(args.seq) || 0) + 1;
     sendQuiet(action || "next-video", video);
     return true;
   }
@@ -771,6 +807,16 @@
       }
       statusLine.textContent = "Still buffering the next vibe…";
     }, 10000);
+    setTimeout(function () {
+      if (!vibeWait) return;
+      clearInterval(vibeWait);
+      vibeWait = 0;
+      if (vibeVideoReady(video) && vibeAudioReady(audio) && beginBufferedVibe(video, audio)) {
+        statusLine.textContent = "";
+        return;
+      }
+      send("next-video", "click");
+    }, 16000);
   }
 
   function goNextVideo(reason) {
@@ -959,8 +1005,6 @@
       clearTimeout(pendingTimer);
       loading.hidden = true;
     }
-    const videoStale = playedAhead && leftVideoId && args.video && String(args.video.id) === String(leftVideoId);
-    const audioStale = playedAudioAhead && leftAudioId && args.audio && String(args.audio.id) === String(leftAudioId);
     const sensoryLevel = Math.max(1, Math.min(6, Math.round(Number(args.sensoryLevel == null ? 1 : args.sensoryLevel) || 1)));
     const blockFx = sensoryLevel >= 6;
     const showVideo = Boolean(args.sensoryShowVideo);
@@ -986,16 +1030,13 @@
     applyVolumes();
     applyVideo(args.video || null);
     applyAudio(args.audio || null);
+    if (args.vibePlay && Number(args.seq) !== Number(previous.seq)) syncVibePair(args.video || null, args.audio || null);
     syncQueues();
     if (stagingId) primeVideo(args.video || null);
     else primeVideo(null);
     primeAudio(null);
-    const pictureItem = videoStale && (args.upcomingVideo || previous.upcomingVideo)
-      ? (args.upcomingVideo || previous.upcomingVideo)
-      : args.video;
-    let musicItem = audioStale && (args.upcomingAudio || previous.upcomingAudio)
-      ? (args.upcomingAudio || previous.upcomingAudio)
-      : args.audio;
+    const pictureItem = playingPicture() || args.video;
+    let musicItem = playingSong() || args.audio;
     if ((args.soundtrack || "") === "movie") {
       musicItem = { title: "The picture's own audio", source_label: "Movie audio" };
     }
@@ -1015,15 +1056,21 @@
     paintVibeButtons();
   }
 
+  function startFrom(row, id) {
+    if (!row || String(row.id) !== id) return undefined;
+    const start = Number(row.video_start);
+    return Number.isFinite(start) && start >= 0 ? start : null;
+  }
+
   function savedVideoStart(el) {
     const id = String((el && el.dataset.id) || "");
     if (!id) return null;
-    const rows = [args.video, args.upcomingVideo, args.upcomingVideo2];
+    const rows = el === front
+      ? [shownVideo, args.video, args.upcomingVideo, args.upcomingVideo2]
+      : [args.upcomingVideo, args.upcomingVideo2, args.video];
     for (let i = 0; i < rows.length; i += 1) {
-      const row = rows[i];
-      if (!row || String(row.id) !== id) continue;
-      const start = Number(row.video_start);
-      if (Number.isFinite(start) && start >= 0) return start;
+      const start = startFrom(rows[i], id);
+      if (start !== undefined) return start;
     }
     return null;
   }
@@ -1124,11 +1171,11 @@
           if (!el.getAttribute("src")) return;
           if (stagingId && String(el.dataset.id) === stagingId) {
             const bad = String(el.dataset.id);
-            el.dataset.id = "";
+            release(el);
             failStaged(bad);
             return;
           }
-          el.dataset.id = "";
+          release(el);
           return;
         }
         if (!el.getAttribute("src")) return;
@@ -1153,7 +1200,7 @@
         if ((el._hipnoToken || 0) !== token) return;
         if (!wasMusic) {
           if (!el.getAttribute("src")) return;
-          el.dataset.id = "";
+          release(el);
           return;
         }
         if (!el.getAttribute("src")) return;
@@ -1221,8 +1268,8 @@
     Streamlit.setComponentValue({
       action: "save-vibe",
       reason: "click",
-      video: shownVideo || args.video || null,
-      audio: shownAudio || args.audio || null,
+      video: playingPicture(),
+      audio: playingSong(),
       videoStart: Number(front.dataset.clipStart || front.currentTime || 0),
       videoEnd: front.dataset.clipEnd || "",
       tick: Date.now(),
@@ -1242,14 +1289,83 @@
     }
   }
 
+  function vibePairMatches(video, audio) {
+    const pictureId = String((video && video.id) || "");
+    const songId = String((audio && audio.id) || "");
+    if (!pictureId || String(front.dataset.id || "") !== pictureId || !front.getAttribute("src")) return false;
+    if (songId && String(music.dataset.id || audioId || "") !== songId) return false;
+    const start = Number(video && video.video_start);
+    if (Number.isFinite(start) && start >= 0 && Math.abs((front.currentTime || 0) - start) > 0.6) return false;
+    return true;
+  }
+
+  function syncVibePair(video, audio) {
+    const seq = Number(args.seq) || 0;
+    if (vibeStartedSeq === seq && vibePairMatches(video, audio)) return;
+    vibeStartedSeq = seq;
+    vibeSync = true;
+    if (video && video.stream_url) {
+      const pictureId = String(video.id || "");
+      if (String(front.dataset.id || "") !== pictureId || !front.getAttribute("src")) {
+        const slot = elementHoldingVideo(video);
+        if (slot && slot.readyState >= 2) promoteVideo(video, true, slot, true);
+        else loadFront(video);
+      } else {
+        videoId = video.id;
+        shownVideo = video;
+      }
+      const saved = Number(video.video_start);
+      if (Number.isFinite(saved) && saved >= 0) {
+        try { front.currentTime = saved; } catch (error) { /* seek when the clip can */ }
+        front.dataset.clipStart = String(saved);
+      }
+    }
+    if (audio && audio.stream_url) {
+      const slot = elementHoldingAudio(audio);
+      if (slot) {
+        if (slot === musicLater) {
+          const swap = musicNext;
+          musicNext = musicLater;
+          musicLater = swap;
+        }
+        promoteAudio(audio, true, true);
+      } else {
+        applyAudio(audio, true);
+      }
+      try { music.currentTime = 0; } catch (error) { /* start the song with the vibe */ }
+    } else if (!audio || !audio.id) {
+      applyAudio(null, true);
+    }
+    playVibeTogether(front, audio && audio.stream_url ? music : null);
+  }
+
+  function playingPicture() {
+    const id = String((front && front.dataset.id) || videoId || "");
+    const rows = [shownVideo, args.video, args.upcomingVideo, args.upcomingVideo2];
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i] && String(rows[i].id) === id) return rows[i];
+    }
+    return shownVideo || args.video || null;
+  }
+
+  function playingSong() {
+    const id = String((music && music.dataset.id) || audioId || "");
+    const rows = [shownAudio, args.audio, args.upcomingAudio, args.upcomingAudio2];
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i] && String(rows[i].id) === id) return rows[i];
+    }
+    return shownAudio || args.audio || null;
+  }
+
   function removeCurrentVibe() {
     if (!args.vibePlay || pending || vibeWait) return;
-    const video = args.upcomingVideo;
-    const audio = args.upcomingAudio;
-    if (video && video.id && vibeVideoReady(video) && vibeAudioReady(audio) && beginBufferedVibe(video, audio, "remove-vibe")) {
-      return;
-    }
-    send("remove-vibe", "click");
+    Streamlit.setComponentValue({
+      action: "remove-vibe",
+      reason: "click",
+      video: playingPicture(),
+      audio: playingSong(),
+      tick: Date.now(),
+    });
   }
 
   document.getElementById("next-picture").addEventListener("click", function () {

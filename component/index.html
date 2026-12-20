@@ -244,6 +244,10 @@
           Flashing lights, intense visuals, and ambiguous sound can trigger seizures,
           migraine, or distress. Skip this if you have photosensitive epilepsy or feel unwell.
         </p>
+        <p>
+          Clips are public domain and may not be suitable for young viewers or maybe NSFW.
+          We are not responsible in anyway for the clips you may see.
+        </p>
         <div class="risk-actions">
           <button id="risk-yes" class="primary" type="button">I accept</button>
           <button id="risk-no" type="button">No</button>
@@ -259,6 +263,7 @@
         <p id="status-line"></p>
       </div>
       <div class="actions">
+        <button id="remove-vibe" type="button" hidden>Remove vibe</button>
         <div id="sensory-pick" class="music-pick">
           <button class="music-pick-button" type="button" aria-haspopup="listbox" aria-expanded="false">
             <span class="music-pick-label">Sensory</span>
@@ -278,7 +283,6 @@
           <input id="volume" type="range" min="0" max="100" step="1" value="85" aria-label="Music volume">
         </label>
         <button id="save-vibe" type="button">Save vibe</button>
-        <button id="remove-vibe" type="button" hidden>Remove vibe</button>
         <button id="next-picture" type="button">Next picture</button>
         <button id="next-song" type="button">Next song</button>
         <button id="new-pair" type="button">New pair</button>
@@ -290,6 +294,6 @@
   <script src="trip.js?v=11"></script>
   <script src="generated.js?v=4"></script>
   <script src="sensory.js?v=13"></script>
-  <script src="player.js?v=35"></script>
+  <script src="player.js?v=37"></script>
 </body>
 </html>

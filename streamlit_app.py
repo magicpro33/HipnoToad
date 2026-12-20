@@ -1202,7 +1202,7 @@ def load_vibe_entries(raw: bytes | str | None = None) -> list[dict]:
     clean = []
     for row in entries:
         if isinstance(row, dict) and isinstance(row.get("picture"), dict):
-            clean.append(row)
+            clean.append(json.loads(json.dumps(row)))
     return clean
 
 
@@ -1364,8 +1364,8 @@ def append_vibe(
     entries = load_vibe_entries()
     entry = {
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "picture": picture or {},
-        "music": music or {},
+        "picture": dict(picture or {}),
+        "music": dict(music or {}),
         "clip": int(st.session_state.get("clip") or 0),
         "settings": vibe_settings(),
     }
@@ -1395,13 +1395,15 @@ def apply_vibe_queue() -> None:
     picture = picture_with_start(entry)
     music = entry.get("music") if isinstance(entry.get("music"), dict) else None
     st.session_state.video = picture
-    st.session_state.audio = music if music and music.get("id") else None
+    st.session_state.audio = dict(music) if music and music.get("id") else None
     following = entries[index + 1] if index + 1 < len(entries) else {}
     later = entries[index + 2] if index + 2 < len(entries) else {}
     st.session_state.next_video = picture_with_start(following)
     st.session_state.next2_video = picture_with_start(later)
-    st.session_state.next_audio = following.get("music") if isinstance(following.get("music"), dict) and following.get("music", {}).get("id") else None
-    st.session_state.next2_audio = later.get("music") if isinstance(later.get("music"), dict) and later.get("music", {}).get("id") else None
+    following_music = following.get("music") if isinstance(following.get("music"), dict) else None
+    later_music = later.get("music") if isinstance(later.get("music"), dict) else None
+    st.session_state.next_audio = dict(following_music) if following_music and following_music.get("id") else None
+    st.session_state.next2_audio = dict(later_music) if later_music and later_music.get("id") else None
     st.session_state.video_error = ""
     st.session_state.audio_error = ""
     st.session_state.seq = int(st.session_state.seq or 0) + 1
@@ -1445,14 +1447,45 @@ def previous_vibe() -> None:
     apply_vibe_queue()
 
 
-def remove_current_vibe() -> None:
+def _vibe_pair_matches(entry: dict, picture_id: str, music_id: str) -> bool:
+    picture = entry.get("picture") if isinstance(entry.get("picture"), dict) else {}
+    music = entry.get("music") if isinstance(entry.get("music"), dict) else {}
+    if picture_id and str(picture.get("id") or "") != picture_id:
+        return False
+    if music_id and str(music.get("id") or "") != music_id:
+        return False
+    return bool(picture_id or music_id)
+
+
+def remove_current_vibe(event: dict | None = None) -> None:
     if not st.session_state.get("vibe_playing"):
         return
-    entries = list(st.session_state.get("vibe_entries") or [])
+    try:
+        entries = load_vibe_entries()
+    except ValueError:
+        entries = [json.loads(json.dumps(row)) for row in (st.session_state.get("vibe_entries") or []) if isinstance(row, dict)]
     index = int(st.session_state.get("vibe_index") or 0)
     if index < 0 or index >= len(entries):
         stop_vibe()
         return
+    reported = event if isinstance(event, dict) else {}
+    picture = reported.get("video") if isinstance(reported.get("video"), dict) else {}
+    music = reported.get("audio") if isinstance(reported.get("audio"), dict) else {}
+    picture_id = str(picture.get("id") or "")
+    music_id = str(music.get("id") or "")
+    if picture_id or music_id:
+        if not _vibe_pair_matches(entries[index], picture_id, music_id):
+            matched = [
+                offset
+                for offset, entry in enumerate(entries)
+                if _vibe_pair_matches(entry, picture_id, music_id)
+            ]
+            if not matched:
+                st.session_state.status = "That vibe is no longer in the file."
+                return
+            ahead = [offset for offset in matched if offset >= index]
+            index = ahead[0] if ahead else matched[-1]
+            st.session_state.vibe_index = index
     del entries[index]
     write_vibe_entries(entries)
     st.session_state.vibe_entries = entries
@@ -1668,7 +1701,7 @@ def handle_player(event) -> None:
     elif action == "stop-vibe":
         stop_vibe()
     elif action == "remove-vibe":
-        remove_current_vibe()
+        remove_current_vibe(event)
     elif action == "next-audio":
         take_buffered("audio", event, allow_fetch=True)
     elif action == "refill-audio":
@@ -1690,7 +1723,8 @@ def handle_player(event) -> None:
         music = event.get("audio") if isinstance(event.get("audio"), dict) else None
         if not picture or not picture.get("id"):
             picture = st.session_state.get("video")
-        if not music or not music.get("id"):
+        # Keep the song that was playing with that picture. Do not fill in a newer song.
+        if music is None:
             music = st.session_state.get("audio")
         if not picture or not picture.get("id"):
             st.session_state.status = "Nothing is playing to save."
@@ -1800,6 +1834,9 @@ def main() -> None:
           iframe { border: 0; border-radius: 12px; }
           a.donate-logo img { width: 75%; margin: 0 auto; border-radius: 10px; display: block; }
           a.donate-logo:hover img { outline: 2px solid #e2a04a; outline-offset: 2px; }
+          .toad-brand { text-align: center; margin: 0.15rem 0 0.7rem; }
+          .toad-brand img { width: 84px; height: auto; display: block; margin: 0 auto 0.4rem; border-radius: 10px; }
+          .toad-brand h2 { text-align: center; margin: 0; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -1836,9 +1873,11 @@ def main() -> None:
     audio_ids = [row["id"] for row in sources if row["kind"] == "audio" and row["selectable"]]
 
     with st.sidebar:
-        mark, name = st.columns([1, 3], vertical_alignment="center")
-        mark.image(str(TOAD_PATH), width=84)
-        name.markdown("## HipnoToad")
+        toad = base64.b64encode(TOAD_PATH.read_bytes()).decode("ascii")
+        st.markdown(
+            f'<div class="toad-brand"><img src="data:image/jpeg;base64,{toad}" alt="HipnoToad"><h2>HipnoToad</h2></div>',
+            unsafe_allow_html=True,
+        )
         logo = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
         st.markdown(
             f'<a class="donate-logo" href="{DONATE_URL}" target="_blank" rel="noopener noreferrer">'
