@@ -704,7 +704,7 @@
     setTimeout(function () { start(true); }, 2500);
   }
 
-  function beginBufferedVibe(video, audio) {
+  function beginBufferedVibe(video, audio, action) {
     const videoEl = elementHoldingVideo(video);
     if (!videoEl) return false;
     if (audio && audio.stream_url && audio.playback !== "spotify" && audio.playback !== "spotify-playlist" && !elementHoldingAudio(audio)) {
@@ -724,7 +724,7 @@
       line(musicLine, "Music", audio);
     }
     playVibeTogether(front, audioEl);
-    sendQuiet("next-video", video);
+    sendQuiet(action || "next-video", video);
     return true;
   }
 
@@ -1197,6 +1197,9 @@
     });
   }
 
+  document.getElementById("remove-vibe").addEventListener("click", function () {
+    removeCurrentVibe();
+  });
   document.getElementById("save-vibe").addEventListener("click", function () {
     Streamlit.setComponentValue({
       action: "save-vibe",
@@ -1214,11 +1217,22 @@
     document.getElementById("next-song").textContent = playing ? "Previous vibe" : "Next song";
     document.getElementById("new-pair").textContent = playing ? "Stop Vibe" : "New pair";
     document.getElementById("save-vibe").hidden = playing;
+    document.getElementById("remove-vibe").hidden = !playing;
     if (playing) {
       const musicPick = document.getElementById("music-pick");
       musicPick.hidden = true;
       closePick(musicPick);
     }
+  }
+
+  function removeCurrentVibe() {
+    if (!args.vibePlay || pending || vibeWait) return;
+    const video = args.upcomingVideo;
+    const audio = args.upcomingAudio;
+    if (video && video.id && vibeVideoReady(video) && vibeAudioReady(audio) && beginBufferedVibe(video, audio, "remove-vibe")) {
+      return;
+    }
+    send("remove-vibe", "click");
   }
 
   document.getElementById("next-picture").addEventListener("click", function () {

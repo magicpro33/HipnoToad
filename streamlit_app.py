@@ -1445,6 +1445,32 @@ def previous_vibe() -> None:
     apply_vibe_queue()
 
 
+def remove_current_vibe() -> None:
+    if not st.session_state.get("vibe_playing"):
+        return
+    entries = list(st.session_state.get("vibe_entries") or [])
+    index = int(st.session_state.get("vibe_index") or 0)
+    if index < 0 or index >= len(entries):
+        stop_vibe()
+        return
+    del entries[index]
+    write_vibe_entries(entries)
+    st.session_state.vibe_entries = entries
+    if not entries or index >= len(entries):
+        st.session_state.vibe_playing = False
+        st.session_state.vibe_entries = []
+        st.session_state.vibe_index = 0
+        st.session_state.next_video = None
+        st.session_state.next2_video = None
+        st.session_state.next_audio = None
+        st.session_state.next2_audio = None
+        st.session_state.status = "Removed the last vibe."
+        st.session_state.seq = int(st.session_state.seq or 0) + 1
+        return
+    apply_vibe_queue()
+    st.session_state.status = f"Removed that vibe. Playing vibe {index + 1} of {len(entries)}."
+
+
 def stop_vibe() -> None:
     st.session_state.vibe_playing = False
     st.session_state.vibe_entries = []
@@ -1641,6 +1667,8 @@ def handle_player(event) -> None:
         previous_vibe()
     elif action == "stop-vibe":
         stop_vibe()
+    elif action == "remove-vibe":
+        remove_current_vibe()
     elif action == "next-audio":
         take_buffered("audio", event, allow_fetch=True)
     elif action == "refill-audio":
