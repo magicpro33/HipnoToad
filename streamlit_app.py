@@ -1845,34 +1845,24 @@ def main() -> None:
             f'<img src="data:image/jpeg;base64,{logo}" alt="AI Upscale"></a>',
             unsafe_allow_html=True,
         )
-        c1, c2 = st.columns(2)
-        if c1.button("Find a reel", type="primary", use_container_width=True):
-            fetch("both")
-        if c2.button("New pair", use_container_width=True):
-            fetch("both")
-        n1, n2 = st.columns(2)
-        if n1.button("Next picture", use_container_width=True):
-            take_buffered("video", None, allow_fetch=True)
-        if n2.button("Next song", use_container_width=True):
-            take_buffered("audio", None, allow_fetch=True)
         if st.button("Play vibes", use_container_width=True):
             start_vibes()
-            st.rerun()
-        if st.button("Save vibe file", use_container_width=True):
-            try:
-                saved = share_vibe_file()
-            except ValueError as exc:
-                st.session_state.status = str(exc)
-            except OSError as exc:
-                st.session_state.status = f"Could not save the vibe file: {exc}"
-            else:
-                st.session_state.status = f"Saved vibe file to {saved}. You can share that file."
             st.rerun()
         with st.expander("Vibe files", expanded=False):
             vibe_path = vibe_file()
             st.caption(f"Saved vibes stay in {vibe_path}.")
             st.caption("Save vibe file copies that file to your Downloads folder so you can share it.")
             st.caption("Each saved vibe also keeps the sensory level, the audio and visual settings, and the clip start time.")
+            if st.button("Save vibe file", use_container_width=True):
+                try:
+                    saved = share_vibe_file()
+                except ValueError as exc:
+                    st.session_state.status = str(exc)
+                except OSError as exc:
+                    st.session_state.status = f"Could not save the vibe file: {exc}"
+                else:
+                    st.session_state.status = f"Saved vibe file to {saved}. You can share that file."
+                st.rerun()
             if vibe_path.exists():
                 st.download_button(
                     "Download vibe file",
