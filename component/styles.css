@@ -145,7 +145,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 
 #sensory[hidden] { display: none !important; }
 
-/* Levels 2–6 hide the picture unless “Show picture with sensory” is on.
+/* Levels 2–7 hide the picture unless “Show picture with sensory” is on.
    Winamp overlays sit above the sensory field; trip runs on the video. */
 body.sensory-on #stage video,
 body.sensory-on #generated,

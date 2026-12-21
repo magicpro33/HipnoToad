@@ -1,13 +1,14 @@
-/* Sensory lab: fractals, phosphenes, pattern morph, pareidolic noise, closed-eye flicker.
-   Levels: 1 = current player only; 2–6 add the sensory stack. */
+/* Sensory lab: fractals, timewarp, phosphenes, pattern morph, pareidolic noise, closed-eye flicker.
+   Levels: 1 = current player only; 2–7 add the sensory stack. */
 const Sensory = (() => {
   const LEVELS = {
     1: "current",
     2: "fractals",
-    3: "phosphenes",
-    4: "pattern",
-    5: "pareidolia",
-    6: "dreamachine",
+    3: "timewarp",
+    4: "phosphenes",
+    5: "pattern",
+    6: "pareidolia",
+    7: "dreamachine",
   };
 
   let level = 1;
@@ -30,6 +31,8 @@ const Sensory = (() => {
   let hue = 28;
   const ghosts = [];
   let ghostClock = 0;
+  const warp = [];
+  let warpClock = 0;
 
   function node(id) {
     return document.getElementById(id);
@@ -178,16 +181,16 @@ const Sensory = (() => {
     }
   }
 
-  // L4 brown (field + patterns), L5 phantom/speech, L2, L3, and L6 silent.
+  // L5 brown (field + patterns), L6 phantom/speech. Other levels stay silent.
   function syncBed() {
-    if (level === 5) startNoise("phantom");
-    else if (level === 4) startNoise("brown");
+    if (level === 6) startNoise("phantom");
+    else if (level === 5) startNoise("brown");
     else startNoise("off");
   }
 
   function syncBodyClasses() {
     document.body.classList.toggle("sensory-on", level >= 2);
-    document.body.classList.toggle("sensory-dream", level >= 6);
+    document.body.classList.toggle("sensory-dream", level >= 7);
     document.body.classList.toggle("sensory-video", level >= 2 && showVideo);
   }
 
@@ -197,7 +200,7 @@ const Sensory = (() => {
   }
 
   function setLevel(next) {
-    const n = Math.max(1, Math.min(6, Math.round(Number(next) || 1)));
+    const n = Math.max(1, Math.min(7, Math.round(Number(next) || 1)));
     const changed = n !== level;
     level = n;
     if (!ensureCanvas()) return;
@@ -218,7 +221,7 @@ const Sensory = (() => {
   function setFrozen(value) {
     frozen = Boolean(value);
     if (!masterGain || !audioCtx) return;
-    if (frozen || level < 4 || level === 6) {
+    if (frozen || level < 5 || level === 7) {
       masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
     } else {
       masterGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.08);
@@ -230,7 +233,7 @@ const Sensory = (() => {
   }
 
   function musicScale() {
-    if (frozen || level < 4 || level === 6) return 1;
+    if (frozen || level < 5 || level === 7) return 1;
     return musicDuck;
   }
 
@@ -568,6 +571,98 @@ const Sensory = (() => {
     drawFractals(now);
   }
 
+  function resetWarp() {
+    warp.length = 0;
+    for (let i = 0; i < 54; i += 1) {
+      warp.push({
+        z: Math.random(),
+        angle: Math.random() * Math.PI * 2,
+        radius: 0.42 + Math.random() * 0.5,
+        size: 0.16 + Math.random() * 0.22,
+        spin: (Math.random() - 0.5) * 0.35,
+        hue: Math.random() * 360,
+        puff: 3 + Math.floor(Math.random() * 3),
+      });
+    }
+  }
+
+  function drawTimewarp(now) {
+    if (!warp.length) resetWarp();
+    const w = canvas.width;
+    const h = canvas.height;
+    const dt = warpClock ? Math.min(0.05, (now - warpClock) / 1000) : 0.016;
+    warpClock = now;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const span = Math.max(w, h);
+    const travel = now * 0.00018;
+
+    ctx.globalCompositeOperation = "source-over";
+    if (!showVideo) {
+      ctx.fillStyle = "#05040a";
+      ctx.fillRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = "rgba(5, 4, 10, 0.28)";
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const throat = ctx.createRadialGradient(cx, cy, span * 0.02, cx, cy, span * 0.55);
+    throat.addColorStop(0, "rgba(8, 6, 16, " + mix(0.15).toFixed(3) + ")");
+    throat.addColorStop(0.35, "hsla(" + ((travel * 420) % 360).toFixed(1) + ", 80%, 42%, " + mix(0.16).toFixed(3) + ")");
+    throat.addColorStop(1, "rgba(5, 4, 10, 0)");
+    ctx.fillStyle = throat;
+    ctx.fillRect(0, 0, w, h);
+
+    warp.sort(function (a, b) { return a.z - b.z; });
+    ctx.globalCompositeOperation = showVideo ? "source-over" : "lighter";
+    for (let i = 0; i < warp.length; i += 1) {
+      const puff = warp[i];
+      puff.z += dt * (0.22 + puff.z * 0.55);
+      puff.angle += puff.spin * dt + dt * 0.18;
+      puff.hue = (puff.hue + dt * 48) % 360;
+      if (puff.z >= 1.08) {
+        puff.z = 0.02;
+        puff.angle = Math.random() * Math.PI * 2;
+        puff.radius = 0.42 + Math.random() * 0.5;
+        puff.size = 0.16 + Math.random() * 0.22;
+        puff.hue = (travel * 520 + Math.random() * 80) % 360;
+      }
+      const depth = Math.max(0.04, puff.z);
+      const dist = puff.radius * span * (0.08 + depth * 0.92);
+      const x = cx + Math.cos(puff.angle + travel * 1.4) * dist;
+      const y = cy + Math.sin(puff.angle + travel * 1.4) * dist * 0.92;
+      const radius = puff.size * span * (0.08 + depth * 0.72);
+      const fade = depth < 0.12 ? depth / 0.12 : (depth > 0.92 ? Math.max(0, (1.08 - depth) / 0.16) : 1);
+      const alpha = mix(0.55 * fade);
+      if (alpha < 0.01 || radius < 2) continue;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.filter = "blur(" + Math.max(4, radius * 0.18).toFixed(1) + "px)";
+      for (let lobe = 0; lobe < puff.puff; lobe += 1) {
+        const ox = Math.cos(puff.angle + lobe * 1.7) * radius * 0.28;
+        const oy = Math.sin(puff.angle * 1.3 + lobe) * radius * 0.22;
+        const hueNow = (puff.hue + lobe * 42 + depth * 80) % 360;
+        const blob = ctx.createRadialGradient(ox, oy, radius * 0.04, ox, oy, radius);
+        blob.addColorStop(0, "hsla(" + hueNow.toFixed(1) + ", 88%, 62%, " + (alpha * 0.9).toFixed(3) + ")");
+        blob.addColorStop(0.42, "hsla(" + ((hueNow + 48) % 360).toFixed(1) + ", 82%, 46%, " + (alpha * 0.42).toFixed(3) + ")");
+        blob.addColorStop(1, "hsla(" + ((hueNow + 96) % 360).toFixed(1) + ", 70%, 28%, 0)");
+        ctx.fillStyle = blob;
+        ctx.beginPath();
+        ctx.ellipse(ox, oy, radius * 1.15, radius * 0.78, puff.angle + lobe * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.filter = "none";
+
+    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, span * 0.16);
+    core.addColorStop(0, "rgba(4, 3, 8, " + (showVideo ? 0.08 : 0.55).toFixed(3) + ")");
+    core.addColorStop(1, "rgba(4, 3, 8, 0)");
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = core;
+    ctx.fillRect(0, 0, w, h);
+  }
+
   function drawDreamachine(now) {
     const hz = 10;
     const phase = (now / 1000) * hz;
@@ -590,7 +685,7 @@ const Sensory = (() => {
     const breathe = Math.sin((now - t0) * 0.001 * Math.PI * 2 * 1.4);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (level === 6) {
+    if (level === 7) {
       drawDreamachine(now);
       return;
     }
@@ -599,10 +694,14 @@ const Sensory = (() => {
       return;
     }
     if (level === 3) {
+      drawTimewarp(now);
+      return;
+    }
+    if (level === 4) {
       drawGhostSmoke(now);
       return;
     }
-    // Levels 4–5: field + pulse + patterns.
+    // Levels 5–6: field + pulse + patterns.
     drawGanzfeld(now, breathe);
     drawPulseVeil(breathe);
     drawPatterns(now, breathe);

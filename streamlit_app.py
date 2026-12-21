@@ -60,26 +60,31 @@ TRIPS = [
 SENSORY = [
     (1, "Level 1 — Current vibe"),
     (2, "Level 2 — Fractals"),
-    (3, "Level 3 — Phosphenes"),
-    (4, "Level 4 — Pattern morph"),
-    (5, "Level 5 — Pareidolic sound"),
-    (6, "Level 6 — Closed-eye flicker"),
+    (3, "Level 3 — Timewarp"),
+    (4, "Level 4 — Phosphenes"),
+    (5, "Level 5 — Pattern morph"),
+    (6, "Level 6 — Pareidolic sound"),
+    (7, "Level 7 — Closed-eye flicker"),
 ]
 # Winamp overlay and picture effect restored whenever that sensory level is selected.
 SENSORY_PRESETS = {
     1: {"visual": "corona", "trip": "trip", "opacity": 100, "show_video": False},
     2: {"visual": "off", "trip": "prism", "opacity": 50, "show_video": True},
     3: {"visual": "off", "trip": "invert", "opacity": 50, "show_video": True},
-    4: {"visual": "off", "trip": "trip", "opacity": 50, "show_video": True},
+    4: {"visual": "off", "trip": "invert", "opacity": 50, "show_video": True},
     5: {"visual": "off", "trip": "trip", "opacity": 50, "show_video": True},
-    6: {"visual": "off", "trip": "off", "opacity": 100, "show_video": False},
+    6: {"visual": "off", "trip": "trip", "opacity": 50, "show_video": True},
+    7: {"visual": "off", "trip": "off", "opacity": 100, "show_video": False},
 }
+SENSORY_LEVELS_VERSION = 5
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
 # After the 4-level set, insert smoke/fractals as level 2 and shift later levels up.
 SENSORY_LEVEL_SHIFT = {1: 1, 2: 3, 3: 4, 4: 5}
 # Split Fractals and Smoke: keep level 2, insert Smoke as 3, shift later levels up.
 SENSORY_LEVEL_SMOKE = {1: 1, 2: 2, 3: 4, 4: 5, 5: 6}
+# Insert Timewarp as level 3 and shift every later level up by one.
+SENSORY_LEVEL_TIMEWARP = {1: 1, 2: 2, 3: 4, 4: 5, 5: 6, 6: 7}
 CLIPS = [
     (60, "1 min clips"),
     (180, "3 min clips"),
@@ -183,6 +188,9 @@ def ensure_state() -> None:
     if not st.session_state.get("sensory_levels_v4"):
         level = SENSORY_LEVEL_SMOKE.get(level, 1)
         st.session_state.sensory_levels_v4 = True
+    if not st.session_state.get("sensory_levels_v5"):
+        level = SENSORY_LEVEL_TIMEWARP.get(level, level if level in dict(SENSORY) else 1)
+        st.session_state.sensory_levels_v5 = True
     if level not in dict(SENSORY):
         level = 1
     st.session_state.sensory_level = level
@@ -577,19 +585,19 @@ def apply_sensory_presets() -> None:
     except (TypeError, ValueError):
         level = 1
     if not st.session_state.get("sensory_level3_invert"):
-        # One-time reload so Level 3 picks up Invert pulse without remapping levels.
+        # One-time reload so Phosphenes picks up Invert pulse without remapping levels.
         st.session_state.sensory_level3_invert = True
-        if level == 3:
+        if level == 4:
             st.session_state.sensory_preset_level = None
     if not st.session_state.get("sensory_fade_prism_v1"):
-        # One-time reload so Levels 2–5 pick up the new transparency and Prism defaults.
+        # One-time reload so Levels 2–6 pick up the new transparency and Prism defaults.
         st.session_state.sensory_fade_prism_v1 = True
-        if level in (2, 3, 4, 5):
+        if level in (2, 3, 4, 5, 6):
             st.session_state.sensory_preset_level = None
     if not st.session_state.get("sensory_show_video_v1"):
-        # One-time reload so Levels 2–5 start with the picture showing.
+        # One-time reload so Levels 2–6 start with the picture showing.
         st.session_state.sensory_show_video_v1 = True
-        if level in (2, 3, 4, 5):
+        if level in (2, 3, 4, 5, 6):
             st.session_state.sensory_preset_level = None
     if st.session_state.get("sensory_preset_level") == level:
         return
@@ -645,7 +653,7 @@ def take_pending_music() -> None:
         level_now = int(st.session_state.get("sensory_level") or 1)
     except (TypeError, ValueError):
         level_now = 1
-    if level_now >= 6:
+    if level_now >= 7:
         # Closed-eye flicker stays without the picture, including after a saved vibe.
         st.session_state.sensory_show_video = False
     if playlist_id and st.session_state.soundtrack == "playlist":
@@ -1182,8 +1190,25 @@ def vibe_file() -> Path:
     return ROOT / "data" / "vibes.json"
 
 
+def migrate_vibe_levels(entries: list[dict], version: int) -> tuple[list[dict], bool]:
+    """Shift saved sensory levels once when Timewarp is inserted as level 3."""
+    if version >= SENSORY_LEVELS_VERSION:
+        return entries, False
+    for entry in entries:
+        settings = entry.get("settings")
+        if not isinstance(settings, dict) or "sensory_level" not in settings:
+            continue
+        try:
+            level = int(settings.get("sensory_level"))
+        except (TypeError, ValueError):
+            continue
+        settings["sensory_level"] = SENSORY_LEVEL_TIMEWARP.get(level, level)
+    return entries, True
+
+
 def load_vibe_entries(raw: bytes | str | None = None) -> list[dict]:
-    if raw is None:
+    local = raw is None
+    if local:
         path = vibe_file()
         if not path.exists():
             return []
@@ -1203,6 +1228,15 @@ def load_vibe_entries(raw: bytes | str | None = None) -> list[dict]:
     for row in entries:
         if isinstance(row, dict) and isinstance(row.get("picture"), dict):
             clean.append(json.loads(json.dumps(row)))
+    version = 0
+    if isinstance(payload, dict):
+        try:
+            version = int(payload.get("sensory_levels") or 0)
+        except (TypeError, ValueError):
+            version = 0
+    clean, migrated = migrate_vibe_levels(clean, version)
+    if local and migrated:
+        write_vibe_entries(clean)
     return clean
 
 
@@ -1210,7 +1244,10 @@ def write_vibe_entries(entries: list[dict]) -> None:
     path = vibe_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps({"kind": "hipnotoad-vibes", "entries": entries}, indent=2),
+        json.dumps(
+            {"kind": "hipnotoad-vibes", "sensory_levels": SENSORY_LEVELS_VERSION, "entries": entries},
+            indent=2,
+        ),
         encoding="utf-8",
     )
 
@@ -1270,7 +1307,7 @@ def apply_vibe_settings(settings: dict) -> None:
         except (TypeError, ValueError):
             return None
 
-    level = whole("sensory_level", 1, 6)
+    level = whole("sensory_level", 1, 7)
     if level in dict(SENSORY):
         st.session_state.sensory_level = level
         # Keep the saved overlay and picture effect. Do not replace them with the level defaults.
@@ -1842,6 +1879,11 @@ def main() -> None:
         unsafe_allow_html=True,
     )
     ensure_state()
+    try:
+        if vibe_file().exists():
+            load_vibe_entries()
+    except ValueError:
+        pass
     if st.session_state.risk_declined:
         st.markdown("## HipnoToad")
         st.info("Closed. You can close this tab.")
@@ -1963,9 +2005,9 @@ def main() -> None:
         st.caption(
             "Each sensory level loads its own Winamp and picture-effect defaults. "
             "Level 1 starts with Supernova and Psychedelic. Level 2 starts with Prism. "
-            "Level 3 starts with Invert pulse. Levels 4–5 start with Psychedelic. "
-            "Levels 2–5 start with the picture showing and video transparency 50. "
-            "Level 6 is flicker only (~10 Hz), with the picture off."
+            "Levels 3–4 start with Invert pulse. Levels 5–6 start with Psychedelic. "
+            "Levels 2–6 start with the picture showing and video transparency 50. "
+            "Level 7 is flicker only (~10 Hz), with the picture off."
         )
 
         with st.expander("Video", expanded=False):
@@ -2108,7 +2150,7 @@ def main() -> None:
             tripSpeed=float(st.session_state.trip_speed) / 100.0,
             tripColorizeBw=bool(st.session_state.trip_colorize_bw),
             sensoryLevel=int(st.session_state.sensory_level or 1),
-            sensoryShowVideo=bool(st.session_state.sensory_show_video) and int(st.session_state.sensory_level or 1) < 6,
+            sensoryShowVideo=bool(st.session_state.sensory_show_video) and int(st.session_state.sensory_level or 1) < 7,
             sensoryVideoOpacity=float(
                 st.session_state.get(
                     "sensory_video_opacity",
