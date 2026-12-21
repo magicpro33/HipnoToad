@@ -1,14 +1,13 @@
-/* Sensory lab: fractals, timewarp, phosphenes, pattern morph, pareidolic noise, closed-eye flicker.
-   Levels: 1 = current player only; 2–7 add the sensory stack. */
+/* Sensory lab: fractals, phosphenes, timewarp, pareidolic noise, closed-eye flicker.
+   Levels: 1 = current player only; 2–6 add the sensory stack. */
 const Sensory = (() => {
   const LEVELS = {
     1: "current",
     2: "fractals",
     3: "phosphenes",
     4: "timewarp",
-    5: "pattern",
-    6: "pareidolia",
-    7: "dreamachine",
+    5: "pareidolia",
+    6: "dreamachine",
   };
 
   let level = 1;
@@ -144,7 +143,7 @@ const Sensory = (() => {
       noiseFilter.type = "bandpass";
       noiseFilter.frequency.value = 1400;
       noiseFilter.Q.value = 0.9;
-      noiseGain.gain.value = 0.12;
+      noiseGain.gain.value = 0.32;
     }
     const buffer = makeNoiseBuffer(kind === "brown" ? "brown" : "speech");
     if (!buffer) return;
@@ -154,11 +153,11 @@ const Sensory = (() => {
     src.connect(noiseGain);
     src.start();
     noiseNode = src;
-    masterGain.gain.value = 0.55;
+    masterGain.gain.value = bedGain();
     musicDuck = kind === "phantom" ? 0.72 : 0.82;
 
     if (kind === "phantom") {
-      syllableGain.gain.value = 0.08;
+      syllableGain.gain.value = 0.2;
       const tones = [220, 280, 330, 390];
       let ear = -1;
       let idx = 0;
@@ -182,16 +181,19 @@ const Sensory = (() => {
     }
   }
 
-  // L5 brown (field + patterns), L6 phantom/speech. Other levels stay silent.
+  function bedGain() {
+    return level === 5 ? 0.9 : 0.55;
+  }
+
+  // Pareidolic sound is level 5. Other levels stay silent.
   function syncBed() {
-    if (level === 6) startNoise("phantom");
-    else if (level === 5) startNoise("brown");
+    if (level === 5) startNoise("phantom");
     else startNoise("off");
   }
 
   function syncBodyClasses() {
     document.body.classList.toggle("sensory-on", level >= 2);
-    document.body.classList.toggle("sensory-dream", level >= 7);
+    document.body.classList.toggle("sensory-dream", level >= 6);
     document.body.classList.toggle("sensory-video", level >= 2 && showVideo);
   }
 
@@ -201,7 +203,7 @@ const Sensory = (() => {
   }
 
   function setLevel(next) {
-    const n = Math.max(1, Math.min(7, Math.round(Number(next) || 1)));
+    const n = Math.max(1, Math.min(6, Math.round(Number(next) || 1)));
     const changed = n !== level;
     level = n;
     if (!ensureCanvas()) return;
@@ -222,10 +224,10 @@ const Sensory = (() => {
   function setFrozen(value) {
     frozen = Boolean(value);
     if (!masterGain || !audioCtx) return;
-    if (frozen || level < 5 || level === 7) {
+    if (frozen || level !== 5) {
       masterGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
     } else {
-      masterGain.gain.setTargetAtTime(0.55, audioCtx.currentTime, 0.08);
+      masterGain.gain.setTargetAtTime(bedGain(), audioCtx.currentTime, 0.08);
     }
   }
 
@@ -234,7 +236,7 @@ const Sensory = (() => {
   }
 
   function musicScale() {
-    if (frozen || level < 5 || level === 7) return 1;
+    if (frozen || level !== 5) return 1;
     return musicDuck;
   }
 
@@ -760,7 +762,7 @@ const Sensory = (() => {
     const breathe = Math.sin((now - t0) * 0.001 * Math.PI * 2 * 1.4);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (level === 7) {
+    if (level === 6) {
       drawDreamachine(now);
       return;
     }
@@ -776,7 +778,7 @@ const Sensory = (() => {
       drawTimewarp(now);
       return;
     }
-    // Levels 5–6: field + pulse + patterns.
+    // Level 5: field + pulse + patterns, with the pareidolic sound bed.
     drawGanzfeld(now, breathe);
     drawPulseVeil(breathe);
     drawPatterns(now, breathe);
