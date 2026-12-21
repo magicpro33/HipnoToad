@@ -4,8 +4,8 @@ const Sensory = (() => {
   const LEVELS = {
     1: "current",
     2: "fractals",
-    3: "timewarp",
-    4: "phosphenes",
+    3: "phosphenes",
+    4: "timewarp",
     5: "pattern",
     6: "pareidolia",
     7: "dreamachine",
@@ -33,6 +33,7 @@ const Sensory = (() => {
   let ghostClock = 0;
   const warp = [];
   let warpClock = 0;
+  const warpSprites = [];
 
   function node(id) {
     return document.getElementById(id);
@@ -406,26 +407,28 @@ const Sensory = (() => {
     return "rgba(" + r + ", " + g + ", " + bl + ", " + alpha.toFixed(3) + ")";
   }
 
-  function smokeTwig(x, y, angle, len, depth, film, alpha) {
+  const phospheneSprites = { smoke: [], veil: [], orb: [] };
+
+  function smokeTwig(paint, x, y, angle, len, depth, film, alpha) {
     if (depth <= 0 || len < 1.05) return;
     const bend = Math.sin(film * 16 + depth * 1.6) * 0.7;
     const x2 = x + Math.cos(angle) * len;
     const y2 = y + Math.sin(angle) * len;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(
+    paint.beginPath();
+    paint.moveTo(x, y);
+    paint.quadraticCurveTo(
       x + Math.cos(angle + bend) * len * 0.52,
       y + Math.sin(angle + bend) * len * 0.52,
       x2,
       y2
     );
-    ctx.strokeStyle = slickColor(film + depth * 0.035, alpha * (0.42 + depth * 0.07));
-    ctx.lineWidth = Math.max(0.55, depth * 0.26);
-    ctx.stroke();
+    paint.strokeStyle = slickColor(film + depth * 0.035, alpha * (0.42 + depth * 0.07));
+    paint.lineWidth = Math.max(0.55, depth * 0.26);
+    paint.stroke();
     const spread = 0.34 + 0.18 * Math.sin(film * 12 + depth);
-    smokeTwig(x2, y2, angle - spread, len * 0.67, depth - 1, film + 0.045, alpha);
-    smokeTwig(x2, y2, angle + spread * 0.9, len * 0.63, depth - 1, film + 0.1, alpha);
-    if (depth > 3) smokeTwig(x2, y2, angle + bend * 0.4, len * 0.5, depth - 2, film + 0.16, alpha * 0.75);
+    smokeTwig(paint, x2, y2, angle - spread, len * 0.67, depth - 1, film + 0.045, alpha);
+    smokeTwig(paint, x2, y2, angle + spread * 0.9, len * 0.63, depth - 1, film + 0.1, alpha);
+    if (depth > 3) smokeTwig(paint, x2, y2, angle + bend * 0.4, len * 0.5, depth - 2, film + 0.16, alpha * 0.75);
   }
 
   function resetGhosts() {
@@ -447,56 +450,86 @@ const Sensory = (() => {
     }
   }
 
-  function drawPhospheneShape(ghost, rx, ry, film, alpha, t) {
-    if (ghost.kind === "veil") {
-      ctx.filter = "blur(8px)";
-      const veil = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.4);
-      veil.addColorStop(0, slickColor(film, alpha * 0.45));
+  function makePhospheneSprite(kind, film) {
+    const size = 160;
+    const sprite = document.createElement("canvas");
+    sprite.width = size;
+    sprite.height = size;
+    const paint = sprite.getContext("2d");
+    const rx = 34;
+    const ry = 26;
+    paint.translate(size / 2, size / 2);
+    if (kind === "veil") {
+      paint.filter = "blur(7px)";
+      const veil = paint.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.4);
+      veil.addColorStop(0, slickColor(film, 0.55));
       veil.addColorStop(1, "rgba(8, 6, 12, 0)");
-      ctx.fillStyle = veil;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx * 1.6, ry * 0.7, ghost.rot, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.filter = "none";
-      return;
+      paint.fillStyle = veil;
+      paint.beginPath();
+      paint.ellipse(0, 0, rx * 1.6, ry * 0.85, 0, 0, Math.PI * 2);
+      paint.fill();
+      paint.filter = "none";
+      return sprite;
     }
-    if (ghost.kind === "orb") {
-      ctx.filter = "blur(4px)";
-      const orb = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
-      orb.addColorStop(0, slickColor(film + 0.12, alpha * 0.85));
-      orb.addColorStop(0.55, slickColor(film + 0.28, alpha * 0.28));
+    if (kind === "orb") {
+      paint.filter = "blur(4px)";
+      const orb = paint.createRadialGradient(0, 0, 1, 0, 0, rx);
+      orb.addColorStop(0, slickColor(film + 0.12, 0.9));
+      orb.addColorStop(0.55, slickColor(film + 0.28, 0.32));
       orb.addColorStop(1, "rgba(8, 6, 12, 0)");
-      ctx.fillStyle = orb;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.filter = "none";
-      return;
+      paint.fillStyle = orb;
+      paint.beginPath();
+      paint.arc(0, 0, rx, 0, Math.PI * 2);
+      paint.fill();
+      paint.filter = "none";
+      return sprite;
     }
-    ctx.filter = "blur(5px)";
+    paint.filter = "blur(5px)";
     for (let puff = 0; puff < 4; puff += 1) {
-      const ox = Math.sin(ghost.drift + puff * 1.6 + t) * rx * 0.42;
-      const oy = Math.cos(ghost.drift * 1.2 + puff * 0.8) * ry * 0.38;
+      const ox = Math.sin(puff * 1.6) * rx * 0.42;
+      const oy = Math.cos(puff * 0.8) * ry * 0.38;
       const pr = rx * (0.7 + puff * 0.16);
-      const blob = ctx.createRadialGradient(ox, oy, pr * 0.04, ox, oy, pr);
-      blob.addColorStop(0, slickColor(film + puff * 0.08, alpha * (0.72 - puff * 0.08)));
-      blob.addColorStop(0.45, slickColor(film + 0.16 + puff * 0.05, alpha * 0.34));
+      const blob = paint.createRadialGradient(ox, oy, pr * 0.04, ox, oy, pr);
+      blob.addColorStop(0, slickColor(film + puff * 0.08, 0.72 - puff * 0.08));
+      blob.addColorStop(0.45, slickColor(film + 0.16 + puff * 0.05, 0.34));
       blob.addColorStop(1, "rgba(8, 6, 12, 0)");
-      ctx.fillStyle = blob;
-      ctx.beginPath();
-      ctx.ellipse(ox, oy, pr * 1.15, pr * 0.78, puff * 0.5, 0, Math.PI * 2);
-      ctx.fill();
+      paint.fillStyle = blob;
+      paint.beginPath();
+      paint.ellipse(ox, oy, pr * 1.15, pr * 0.78, puff * 0.5, 0, Math.PI * 2);
+      paint.fill();
     }
-    ctx.filter = "none";
-    ctx.lineCap = "round";
+    paint.filter = "none";
+    paint.lineCap = "round";
     for (let arm = 0; arm < 4; arm += 1) {
-      const angle = ghost.rot + (arm / 4) * Math.PI * 2 + Math.sin(t * 2.4 + ghost.drift + arm) * 0.4;
-      smokeTwig(0, 0, angle, rx * 0.95, 5, film + arm * 0.07, alpha);
+      const angle = (arm / 4) * Math.PI * 2;
+      smokeTwig(paint, 0, 0, angle, rx * 0.95, 5, film + arm * 0.07, 0.85);
     }
+    return sprite;
+  }
+
+  function ensurePhospheneSprites() {
+    if (phospheneSprites.smoke.length) return;
+    for (let i = 0; i < 12; i += 1) {
+      const film = i / 12;
+      phospheneSprites.smoke.push(makePhospheneSprite("smoke", film));
+      phospheneSprites.veil.push(makePhospheneSprite("veil", film));
+      phospheneSprites.orb.push(makePhospheneSprite("orb", film));
+    }
+  }
+
+  function drawPhospheneShape(ghost, rx, ry, film, alpha) {
+    const bank = phospheneSprites[ghost.kind] || phospheneSprites.smoke;
+    const sprite = bank[Math.floor(film * bank.length) % bank.length];
+    const wide = ghost.kind === "veil" ? rx * 4.2 : rx * 3.6;
+    const tall = ghost.kind === "veil" ? ry * 3.2 : Math.max(ry, rx * 0.72) * 3.6;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(sprite, -wide / 2, -tall / 2, wide, tall);
+    ctx.globalAlpha = 1;
   }
 
   function drawGhostSmoke(now) {
     if (!ghosts.length) resetGhosts();
+    ensurePhospheneSprites();
     const w = canvas.width;
     const h = canvas.height;
     const dt = ghostClock ? Math.min(0.05, (now - ghostClock) / 1000) : 0.016;
@@ -550,10 +583,10 @@ const Sensory = (() => {
       ctx.translate(ghost.x * w, ghost.y * h);
       ctx.rotate(ghost.rot + Math.sin(t * 1.68 + ghost.drift) * 0.35);
       ctx.globalCompositeOperation = showVideo ? "source-over" : "lighter";
-      drawPhospheneShape(ghost, rx, ry, film, alpha, t);
+      drawPhospheneShape(ghost, rx, ry, film, alpha);
       ctx.restore();
     }
-    ctx.filter = "none";
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
   }
 
@@ -571,25 +604,72 @@ const Sensory = (() => {
     drawFractals(now);
   }
 
+  function makeWarpSprite(hue) {
+    const sprite = document.createElement("canvas");
+    sprite.width = 96;
+    sprite.height = 96;
+    const paint = sprite.getContext("2d");
+    for (let lobe = 0; lobe < 4; lobe += 1) {
+      const ox = 48 + Math.cos(lobe * 1.7) * 10;
+      const oy = 48 + Math.sin(lobe * 1.3) * 8;
+      const blob = paint.createRadialGradient(ox, oy, 2, ox, oy, 34);
+      const hueNow = (hue + lobe * 28) % 360;
+      blob.addColorStop(0, "hsla(" + hueNow + ", 88%, 62%, 0.72)");
+      blob.addColorStop(0.45, "hsla(" + ((hueNow + 36) % 360) + ", 80%, 46%, 0.32)");
+      blob.addColorStop(1, "hsla(" + ((hueNow + 72) % 360) + ", 70%, 28%, 0)");
+      paint.fillStyle = blob;
+      paint.beginPath();
+      paint.ellipse(ox, oy, 38, 26, lobe * 0.5, 0, Math.PI * 2);
+      paint.fill();
+    }
+    return sprite;
+  }
+
+  function ensureWarpSprites() {
+    if (warpSprites.length) return;
+    for (let i = 0; i < 12; i += 1) warpSprites.push(makeWarpSprite(i * 30));
+  }
+
   function resetWarp() {
     warp.length = 0;
-    for (let i = 0; i < 54; i += 1) {
+    for (let i = 0; i < 36; i += 1) {
       warp.push({
         z: Math.random(),
         angle: Math.random() * Math.PI * 2,
         radius: 0.42 + Math.random() * 0.5,
-        size: 0.16 + Math.random() * 0.22,
+        size: 0.18 + Math.random() * 0.2,
         spin: (Math.random() - 0.5) * 0.35,
         hue: Math.random() * 360,
-        puff: 3 + Math.floor(Math.random() * 3),
       });
     }
   }
 
+  let warpLayer = null;
+  let warpPaint = null;
+
+  function ensureWarpLayer(w, h) {
+    const lw = Math.max(2, Math.round(w * 0.5));
+    const lh = Math.max(2, Math.round(h * 0.5));
+    if (!warpLayer) {
+      warpLayer = document.createElement("canvas");
+      warpPaint = warpLayer.getContext("2d", { alpha: true });
+    }
+    if (warpLayer.width !== lw || warpLayer.height !== lh) {
+      warpLayer.width = lw;
+      warpLayer.height = lh;
+    }
+    return { lw: lw, lh: lh };
+  }
+
   function drawTimewarp(now) {
     if (!warp.length) resetWarp();
-    const w = canvas.width;
-    const h = canvas.height;
+    ensureWarpSprites();
+    const fullW = canvas.width;
+    const fullH = canvas.height;
+    const layer = ensureWarpLayer(fullW, fullH);
+    const paint = warpPaint;
+    const w = layer.lw;
+    const h = layer.lh;
     const dt = warpClock ? Math.min(0.05, (now - warpClock) / 1000) : 0.016;
     warpClock = now;
     const cx = w * 0.5;
@@ -597,24 +677,26 @@ const Sensory = (() => {
     const span = Math.max(w, h);
     const travel = now * 0.00018;
 
-    ctx.globalCompositeOperation = "source-over";
+    paint.setTransform(1, 0, 0, 1, 0, 0);
+    paint.globalAlpha = 1;
+    paint.globalCompositeOperation = "source-over";
     if (!showVideo) {
-      ctx.fillStyle = "#05040a";
-      ctx.fillRect(0, 0, w, h);
+      paint.fillStyle = "#05040a";
+      paint.fillRect(0, 0, w, h);
     } else {
-      ctx.fillStyle = "rgba(5, 4, 10, 0.28)";
-      ctx.fillRect(0, 0, w, h);
+      paint.clearRect(0, 0, w, h);
+      paint.fillStyle = "rgba(5, 4, 10, 0.28)";
+      paint.fillRect(0, 0, w, h);
     }
 
-    const throat = ctx.createRadialGradient(cx, cy, span * 0.02, cx, cy, span * 0.55);
+    const throat = paint.createRadialGradient(cx, cy, span * 0.02, cx, cy, span * 0.55);
     throat.addColorStop(0, "rgba(8, 6, 16, " + mix(0.15).toFixed(3) + ")");
     throat.addColorStop(0.35, "hsla(" + ((travel * 420) % 360).toFixed(1) + ", 80%, 42%, " + mix(0.16).toFixed(3) + ")");
     throat.addColorStop(1, "rgba(5, 4, 10, 0)");
-    ctx.fillStyle = throat;
-    ctx.fillRect(0, 0, w, h);
+    paint.fillStyle = throat;
+    paint.fillRect(0, 0, w, h);
 
-    warp.sort(function (a, b) { return a.z - b.z; });
-    ctx.globalCompositeOperation = showVideo ? "source-over" : "lighter";
+    paint.globalCompositeOperation = showVideo ? "source-over" : "lighter";
     for (let i = 0; i < warp.length; i += 1) {
       const puff = warp[i];
       puff.z += dt * (0.22 + puff.z * 0.55);
@@ -624,7 +706,7 @@ const Sensory = (() => {
         puff.z = 0.02;
         puff.angle = Math.random() * Math.PI * 2;
         puff.radius = 0.42 + Math.random() * 0.5;
-        puff.size = 0.16 + Math.random() * 0.22;
+        puff.size = 0.18 + Math.random() * 0.2;
         puff.hue = (travel * 520 + Math.random() * 80) % 360;
       }
       const depth = Math.max(0.04, puff.z);
@@ -633,34 +715,27 @@ const Sensory = (() => {
       const y = cy + Math.sin(puff.angle + travel * 1.4) * dist * 0.92;
       const radius = puff.size * span * (0.08 + depth * 0.72);
       const fade = depth < 0.12 ? depth / 0.12 : (depth > 0.92 ? Math.max(0, (1.08 - depth) / 0.16) : 1);
-      const alpha = mix(0.55 * fade);
+      const alpha = mix(0.7 * fade);
       if (alpha < 0.01 || radius < 2) continue;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.filter = "blur(" + Math.max(4, radius * 0.18).toFixed(1) + "px)";
-      for (let lobe = 0; lobe < puff.puff; lobe += 1) {
-        const ox = Math.cos(puff.angle + lobe * 1.7) * radius * 0.28;
-        const oy = Math.sin(puff.angle * 1.3 + lobe) * radius * 0.22;
-        const hueNow = (puff.hue + lobe * 42 + depth * 80) % 360;
-        const blob = ctx.createRadialGradient(ox, oy, radius * 0.04, ox, oy, radius);
-        blob.addColorStop(0, "hsla(" + hueNow.toFixed(1) + ", 88%, 62%, " + (alpha * 0.9).toFixed(3) + ")");
-        blob.addColorStop(0.42, "hsla(" + ((hueNow + 48) % 360).toFixed(1) + ", 82%, 46%, " + (alpha * 0.42).toFixed(3) + ")");
-        blob.addColorStop(1, "hsla(" + ((hueNow + 96) % 360).toFixed(1) + ", 70%, 28%, 0)");
-        ctx.fillStyle = blob;
-        ctx.beginPath();
-        ctx.ellipse(ox, oy, radius * 1.15, radius * 0.78, puff.angle + lobe * 0.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
+      const sprite = warpSprites[Math.floor(puff.hue / 30) % warpSprites.length];
+      const turn = puff.angle;
+      paint.setTransform(Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), x, y);
+      paint.globalAlpha = alpha;
+      paint.drawImage(sprite, -radius, -radius * 0.78, radius * 2, radius * 1.56);
     }
-    ctx.filter = "none";
+    paint.setTransform(1, 0, 0, 1, 0, 0);
+    paint.globalAlpha = 1;
 
-    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, span * 0.16);
+    const core = paint.createRadialGradient(cx, cy, 0, cx, cy, span * 0.16);
     core.addColorStop(0, "rgba(4, 3, 8, " + (showVideo ? 0.08 : 0.55).toFixed(3) + ")");
     core.addColorStop(1, "rgba(4, 3, 8, 0)");
+    paint.globalCompositeOperation = "source-over";
+    paint.fillStyle = core;
+    paint.fillRect(0, 0, w, h);
+
     ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = core;
-    ctx.fillRect(0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(warpLayer, 0, 0, fullW, fullH);
   }
 
   function drawDreamachine(now) {
@@ -694,11 +769,11 @@ const Sensory = (() => {
       return;
     }
     if (level === 3) {
-      drawTimewarp(now);
+      drawGhostSmoke(now);
       return;
     }
     if (level === 4) {
-      drawGhostSmoke(now);
+      drawTimewarp(now);
       return;
     }
     // Levels 5–6: field + pulse + patterns.

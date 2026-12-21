@@ -60,8 +60,8 @@ TRIPS = [
 SENSORY = [
     (1, "Level 1 — Current vibe"),
     (2, "Level 2 — Fractals"),
-    (3, "Level 3 — Timewarp"),
-    (4, "Level 4 — Phosphenes"),
+    (3, "Level 3 — Phosphenes"),
+    (4, "Level 4 — Timewarp"),
     (5, "Level 5 — Pattern morph"),
     (6, "Level 6 — Pareidolic sound"),
     (7, "Level 7 — Closed-eye flicker"),
@@ -76,7 +76,7 @@ SENSORY_PRESETS = {
     6: {"visual": "off", "trip": "trip", "opacity": 50, "show_video": True},
     7: {"visual": "off", "trip": "off", "opacity": 100, "show_video": False},
 }
-SENSORY_LEVELS_VERSION = 5
+SENSORY_LEVELS_VERSION = 6
 # Older builds used 6 levels (soft field / soft pulse). Map them onto the 4-level set.
 SENSORY_LEVEL_REMAP = {1: 1, 2: 2, 3: 2, 4: 2, 5: 3, 6: 4}
 # After the 4-level set, insert smoke/fractals as level 2 and shift later levels up.
@@ -85,6 +85,8 @@ SENSORY_LEVEL_SHIFT = {1: 1, 2: 3, 3: 4, 4: 5}
 SENSORY_LEVEL_SMOKE = {1: 1, 2: 2, 3: 4, 4: 5, 5: 6}
 # Insert Timewarp as level 3 and shift every later level up by one.
 SENSORY_LEVEL_TIMEWARP = {1: 1, 2: 2, 3: 4, 4: 5, 5: 6, 6: 7}
+# Swap Phosphenes and Timewarp so Phosphenes is level 3 and Timewarp is level 4.
+SENSORY_LEVEL_SWAP = {1: 1, 2: 2, 3: 4, 4: 3, 5: 5, 6: 6, 7: 7}
 CLIPS = [
     (60, "1 min clips"),
     (180, "3 min clips"),
@@ -191,6 +193,9 @@ def ensure_state() -> None:
     if not st.session_state.get("sensory_levels_v5"):
         level = SENSORY_LEVEL_TIMEWARP.get(level, level if level in dict(SENSORY) else 1)
         st.session_state.sensory_levels_v5 = True
+    if not st.session_state.get("sensory_levels_v6"):
+        level = SENSORY_LEVEL_SWAP.get(level, level if level in dict(SENSORY) else 1)
+        st.session_state.sensory_levels_v6 = True
     if level not in dict(SENSORY):
         level = 1
     st.session_state.sensory_level = level
@@ -587,7 +592,7 @@ def apply_sensory_presets() -> None:
     if not st.session_state.get("sensory_level3_invert"):
         # One-time reload so Phosphenes picks up Invert pulse without remapping levels.
         st.session_state.sensory_level3_invert = True
-        if level == 4:
+        if level == 3:
             st.session_state.sensory_preset_level = None
     if not st.session_state.get("sensory_fade_prism_v1"):
         # One-time reload so Levels 2–6 pick up the new transparency and Prism defaults.
@@ -1191,7 +1196,7 @@ def vibe_file() -> Path:
 
 
 def migrate_vibe_levels(entries: list[dict], version: int) -> tuple[list[dict], bool]:
-    """Shift saved sensory levels once when Timewarp is inserted as level 3."""
+    """Shift saved sensory levels once for the Timewarp insert, then the level 3/4 swap."""
     if version >= SENSORY_LEVELS_VERSION:
         return entries, False
     for entry in entries:
@@ -1202,7 +1207,9 @@ def migrate_vibe_levels(entries: list[dict], version: int) -> tuple[list[dict], 
             level = int(settings.get("sensory_level"))
         except (TypeError, ValueError):
             continue
-        settings["sensory_level"] = SENSORY_LEVEL_TIMEWARP.get(level, level)
+        if version < 5:
+            level = SENSORY_LEVEL_TIMEWARP.get(level, level)
+        settings["sensory_level"] = SENSORY_LEVEL_SWAP.get(level, level)
     return entries, True
 
 
